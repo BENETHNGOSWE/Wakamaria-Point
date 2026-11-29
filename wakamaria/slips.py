@@ -1,129 +1,176 @@
-"""Build a slip that reaches a total-odds target from one day's predictions.
+"""Build a slip that reaches a total-odds target from one day's fixtures.
 
-The picker is deliberately dumb about leagues and markets and smart about one
-thing only: chance. For a fixed number of legs, taking the most likely options
-maximises the chance of the slip coming in, and all prices are above 1, so the
-first number of legs that reaches the target is the fewest that can. Fewest legs
-is the same as highest chance, so the search stops there.
+Two rules shape this.
 
-Pure: no Frappe, no network, no clock. Given rows and a target, returns legs.
+The owner's rule: a slip for 1, 2 or 3 odds may use at most four matches.
+Above that the leg count is allowed to grow, because a 10-odds slip cannot be
+honest with four legs.
+
+The arithmetic: total odds multiply, so k legs priced about target**(1/k) each
+land exactly on the target. A 2-odds slip wants two legs near 1.41 -- not nine
+legs near 1.08. That is why slips read the whole market book for each fixture
+and not just the single published pick, which is always the safest option on
+the card and therefore always the shortest price.
+
+Chance is maximised by using as few legs as can reach the target, and by
+picking, for each leg, the cheapest option that is still long enough. Nothing
+here changes what the site publishes.
 """
 
+import json
+import math
+
 TARGETS = (1.5, 2.0, 3.0, 4.0, 5.0, 10.0)
-MAX_SLIPS = 5   # how many alternative slips to offer per target
+MAX_SLIPS = 5
+
+# Legs allowed per target. 1-3 odds: four matches, the owner's rule.
+MAX_LEGS = {1.5: 4, 2.0: 4, 3.0: 4, 4.0: 6, 5.0: 6, 10.0: 8}
 
 
-def _odds(row):
+def max_legs(target):
+    """Legs allowed for a target, following the nearest listed target."""
+    nearest = min(MAX_LEGS, key=lambda t: abs(t - float(target)))
+    return MAX_LEGS[nearest]
+
+
+def _number(value, default=0.0):
     try:
-        value = float(row.get("odds") or 0)
+        return float(value)
     except (TypeError, ValueError):
-        return 0.0
-    return value if value > 1.0 else 0.0
+        return default
 
 
-def _chance(row):
-    try:
-        return float(row.get("confidence") or 0.0)
-    except (TypeError, ValueError):
-        return 0.0
+def options_of(row):
+    """Every priced option for a fixture, longest price last.
+
+    Falls back to the single published pick when a fixture was stored before
+    the market book existed.
+    """
+    raw = row.get("markets") if isinstance(row, dict) else None
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            parsed = []
+        clean = []
+        for option in parsed or []:
+            price = _number(option.get("odds"))
+            if price > 1.0 and option.get("tip"):
+                clean.append({"tip": option["tip"], "odds": price,
+                              "confidence": _number(option.get("confidence"))})
+        if clean:
+            return sorted(clean, key=lambda o: o["odds"])
+
+    price = _number(row.get("odds"))
+    if row.get("prediction") and price > 1.0:
+        return [{"tip": row["prediction"], "odds": price,
+                 "confidence": _number(row.get("confidence"))}]
+    return []
 
 
 def eligible(rows):
-    """Fixtures we can put on a slip at all."""
-    out = []
-    for row in rows or []:
-        if not row.get("prediction") or _odds(row) <= 1.0:
+    """Fixtures that can go on a slip at all."""
+    return [row for row in (rows or []) if options_of(row)]
+
+
+def _fit(options, ideal):
+    """The leg we would use on this fixture for an ideal price.
+
+    The price closest to the ideal in ratio terms, so a leg lands near the
+    target instead of overshooting it. On a tie the cheaper leg wins, because
+    a shorter leg is a likelier one.
+    """
+    return min(options, key=lambda o: (abs(math.log(o["odds"] / ideal)), o["odds"]))
+
+
+def _leg(row, option):
+    leg = dict(row)
+    leg["prediction"] = option["tip"]
+    leg["odds"] = option["odds"]
+    leg["confidence"] = option["confidence"]
+    return leg
+
+
+def _attempt(pool, target, legs_wanted):
+    """One slip using exactly `legs_wanted` legs, or None if short."""
+    ideal = float(target) ** (1.0 / legs_wanted)
+    fitted = []
+    for row in pool:
+        options = options_of(row)
+        if not options:
             continue
-        out.append(row)
-    return out
+        best = _fit(options, ideal)
+        fitted.append((abs(math.log(best["odds"] / ideal)), -best["confidence"], row, best))
+    if len(fitted) < legs_wanted:
+        return None
+
+    fitted.sort(key=lambda item: (item[0], item[1]))
+    chosen = fitted[:legs_wanted]
+    total = 1.0
+    for _, _, _, option in chosen:
+        total *= option["odds"]
+
+    # Prices rarely sit exactly on the ideal, so nudge the shortest leg up if
+    # the product falls under the target.
+    spare = fitted[legs_wanted:]
+    while total < target and spare:
+        shortest = min(range(len(chosen)), key=lambda i: chosen[i][3]["odds"])
+        best_swap, best_total = None, total
+        for index, candidate in enumerate(spare):
+            trial = total / chosen[shortest][3]["odds"] * candidate[3]["odds"]
+            if trial > best_total:
+                best_swap, best_total = index, trial
+        if best_swap is None:
+            break
+        total = best_total
+        chosen[shortest] = spare.pop(best_swap)
+
+    if total < target:
+        return None
+    legs = [_leg(row, option) for _, _, row, option in chosen]
+    legs.sort(key=lambda leg: -leg["confidence"])
+    return {"target": float(target), "odds": round(total, 2), "legs": legs, "short": False}
 
 
 def build(rows, target):
-    """Return a slip reaching `target` odds, or None if the day cannot supply it.
+    """The best slip for this target, or None if the day cannot supply one.
 
-    Two steps. First, find the fewest legs that can reach the target at all —
-    every price is above 1, so that is simply the shortest run of the longest
-    prices. Fewest legs is the highest chance of the slip landing, which is the
-    thing being maximised.
-
-    Second, improve the chance inside that leg count: repeatedly swap the least
-    likely chosen fixture for an unchosen one that is more likely, as long as
-    the total still reaches the target. That never adds a leg, so the chance can
-    only go up.
+    A slip is at least two matches; one leg is just a single bet. Among the leg
+    counts allowed for the target, the one that lands closest to the target
+    wins, so a 5-odds slip is 5.64 rather than 11.56.
     """
     pool = eligible(rows)
     if not pool:
         return None
-
-    by_odds = sorted(pool, key=lambda r: (-_odds(r), -_chance(r)))
-    reach = 1.0
-    legs = None
-    for index, row in enumerate(by_odds, 1):
-        reach *= _odds(row)
-        if reach >= target:
-            legs = by_odds[:index]
-            break
-
-    if legs is None:
-        # Even every fixture on the day cannot reach this target.
-        total = 1.0
-        for row in by_odds:
-            total *= _odds(row)
-        return {"target": target, "odds": round(total, 2),
-                "legs": sorted(by_odds, key=lambda r: -_chance(r)), "short": True}
-
-    chosen_ids = {id(row) for row in legs}
-    while True:
-        legs.sort(key=lambda r: -_chance(r))
-        weakest = legs[-1]
-        total = 1.0
-        for row in legs:
-            total *= _odds(row)
-        better = None
-        for candidate in pool:
-            if id(candidate) in chosen_ids:
-                continue
-            if _chance(candidate) <= _chance(weakest):
-                continue
-            if total / _odds(weakest) * _odds(candidate) >= target - 1e-9:
-                if better is None or _chance(candidate) > _chance(better):
-                    better = candidate
-        if better is None:
-            break
-        legs.remove(weakest)
-        chosen_ids.discard(id(weakest))
-        legs.append(better)
-        chosen_ids.add(id(better))
-
-    total = 1.0
-    for row in legs:
-        total *= _odds(row)
-    return {"target": target, "odds": round(total, 2),
-            "legs": sorted(legs, key=lambda r: -_chance(r)), "short": False}
+    best = None
+    for legs_wanted in range(2, max_legs(target) + 1):
+        slip = _attempt(pool, target, legs_wanted)
+        if slip and (best is None or (round(slip["odds"], 2), legs_wanted) < (round(best["odds"], 2), len(best["legs"]))):
+            best = slip
+    return best
 
 
 def build_many(rows, target, limit=MAX_SLIPS):
-    """Several DIFFERENT slips for the same target.
+    """Several different slips for the same target.
 
-    One slip can lose while another wins, so a busy day should offer more than
-    one way to reach the same odds. Each slip is taken out of the pool before
-    the next is built, so no two ever share a fixture — they are genuinely
-    separate bets, not the same bet twice.
+    One slip can lose while another wins, so a busy day offers more than one
+    way to reach the same odds. Each slip takes its fixtures out of the pool
+    before the next is built, so no two share a match.
     """
     pool = eligible(rows)
     out = []
     while len(out) < limit:
         slip = build(pool, target)
-        if not slip or slip["short"]:
+        if not slip:
             break
         out.append(slip)
-        used = {id(leg) for leg in slip["legs"]}
-        pool = [row for row in pool if id(row) not in used]
+        used = {leg["name"] for leg in slip["legs"]}
+        pool = [row for row in pool if row.get("name") not in used]
     return out
 
 
 def build_all(rows, targets=TARGETS, limit=MAX_SLIPS):
-    """Every reachable target with the slips that can be built for it."""
+    """Every reachable target, with the slips that can be built for it."""
     out = []
     for target in targets:
         slips = build_many(rows, target, limit=limit)
@@ -132,17 +179,22 @@ def build_all(rows, targets=TARGETS, limit=MAX_SLIPS):
     return out
 
 
-def outcome_of(leg, home_score, away_score):
-    """Whether a leg won, reusing rules.evaluate without importing Frappe."""
+def outcome_of(leg):
+    """Win/Lose/Pending for one slip leg, from the final score."""
+    if not leg.get("result_confirmed"):
+        return None
+    home, away = leg.get("home_score"), leg.get("away_score")
+    if home is None or away is None:
+        return None
     from wakamaria.rules import evaluate
-    return evaluate(leg.get("prediction"), home_score, away_score)
+    return evaluate(leg.get("prediction"), home, away)
 
 
 def settled(slip):
-    """Did the slip win? None while any leg is undecided."""
+    """Did the whole slip come in? None while any leg is undecided."""
     won = True
     for leg in slip["legs"]:
-        result = leg.get("outcome")
+        result = outcome_of(leg)
         if result not in ("Win", "Lose"):
             return None
         if result == "Lose":

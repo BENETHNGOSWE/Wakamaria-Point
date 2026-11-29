@@ -36,7 +36,7 @@ def match_details(name):
 
 @frappe.whitelist(allow_guest=True)
 def slips(day=None):
-    """Slips for a date, built from that day's published predictions.
+    """Slips for a date, built from that day's market books.
 
     `day` is an ISO date; omit it for today in the site's timezone.
     """
@@ -49,8 +49,8 @@ def slips(day=None):
         "Wakamaria Match",
         filters={"published": 1, "league": ["in", list(enabled) or [""]]},
         fields=["name", "league", "home_team", "away_team", "kickoff", "prediction",
-                "odds", "confidence", "result_confirmed", "home_score", "away_score",
-                "outcome", "provider_status"],
+                "odds", "confidence", "markets", "result_confirmed", "home_score",
+                "away_score", "outcome", "provider_status"],
         order_by="kickoff asc", limit_page_length=500)
 
     same_day = [r for r in rows if str(r.kickoff or "")[:10] == str(wanted)]
@@ -66,7 +66,7 @@ def slips(day=None):
                     "name": leg.name, "league": leg.league,
                     "home_team": leg.home_team, "away_team": leg.away_team,
                     "kickoff": leg.kickoff, "prediction": leg.prediction,
-                    "odds": leg.odds, "outcome": leg.outcome,
+                    "odds": leg.odds, "outcome": builder.outcome_of(leg),
                     "result_confirmed": leg.result_confirmed,
                     "home_score": leg.home_score, "away_score": leg.away_score,
                 } for leg in slip["legs"]],

@@ -20,6 +20,14 @@ LEAGUES=[{"name":n,"league_name":n,"country":c,"league_image":""} for n,c in [
  ("Premier League","England"),("Ligue 1","France"),("Eredivisie","Netherlands"),
  ("Primeira Liga","Portugal"),("Copa Libertadores","South America")]]
 
+BOOK = [("Under 4.5",1.06),("Over 1.5",1.11),("1X",1.14),("X2",1.22),("Home Over 1.5",1.35),
+        ("BTTS No",1.44),("Under 3.5",1.31),("Over 2.5",1.74),("BTTS Yes",1.68),
+        ("1",2.10),("12",1.28),("X",3.35),("2",3.60),("Over 3.5",4.10)]
+
+def market_book(rnd):
+    picks = rnd.sample(BOOK, k=8)
+    return json.dumps([{"tip": t, "odds": o, "confidence": round(min(.96, 1.0/o), 3)} for t, o in sorted(picks, key=lambda x: x[1])])
+
 def slip_payload(day, count, seed, wons):
     rnd = random.Random(seed)
     rows = []
@@ -27,7 +35,8 @@ def slip_payload(day, count, seed, wons):
         lg, h, a, od, pred = POOL[i % len(POOL)]
         rows.append({"name": f"M{seed}{i}", "league": lg, "home_team": h, "away_team": a,
                      "kickoff": f"{day} {14 + i % 9:02d}:30:00", "prediction": pred,
-                     "odds": round(od + rnd.uniform(-.02, .02), 2), "confidence": round(0.82 + rnd.random()*.1, 3)})
+                     "odds": round(od + rnd.uniform(-.02, .02), 2), "confidence": round(0.82 + rnd.random()*.1, 3),
+                     "markets": market_book(rnd)})
     groups, k = [], 0
     for g in slips.build_all(rows):
         out = []
@@ -55,7 +64,8 @@ def matches(count, seed, finished=False):
             "grace_prediction": rnd.choice(["Under 4.5","1X","X2","Over 1.5"]),
             "grace_odds": round(1.03 + rnd.random()*.12, 2),
             "grace_confidence": round(.8 + rnd.random()*.15, 3),
-            "grace_outcome": ("Win" if i % 6 else "Lose") if fin else "Pending"})
+            "grace_outcome": ("Win" if i % 6 else "Lose") if fin else "Pending",
+            "markets": market_book(rnd)})
     return out
 
 DEMO = {

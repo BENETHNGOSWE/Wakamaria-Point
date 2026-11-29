@@ -27,7 +27,9 @@ from frappe.utils import convert_utc_to_system_timezone, now_datetime
 from wakamaria import apisports, ownership, sources, standings
 
 from wakamaria import fixtures as fixture_rules
-from wakamaria import model, odds
+import json
+
+from wakamaria import calibration, model, odds
 from wakamaria.agentconfig import resolve as resolve_config
 from wakamaria.diagnostics import describe_error as _describe_error
 from wakamaria.predictor import choose
@@ -61,6 +63,27 @@ def run_agent():
 
     return _finish(settings, summary)
 
+
+
+def market_book(probabilities, prices):
+    """Every priced option for one fixture, as JSON.
+
+    Slips are built from this rather than from the single published pick: a
+    slip that must reach 2.0 odds in two legs needs a leg priced near 1.41, and
+    the published pick is almost always 1.05-1.20. Nothing here changes what
+    the site publishes.
+    """
+    book = []
+    for tip, entry in (prices or {}).items():
+        price = entry[0] if isinstance(entry, (list, tuple)) else entry
+        source = entry[1] if isinstance(entry, (list, tuple)) and len(entry) > 1 else "Model"
+        if not price or price <= 1.0:
+            continue
+        confidence = calibration.calibrate(tip, probabilities.get(tip, 0.0)) or 0.0
+        book.append({"tip": tip, "odds": round(float(price), 2),
+                     "confidence": round(float(confidence), 4), "source": source})
+    book.sort(key=lambda option: option["odds"])
+    return json.dumps(book)
 
 def _to_local(aware):
     return convert_utc_to_system_timezone(
@@ -291,6 +314,7 @@ def _publish_fixture(settings, league, fixture, budget, *, min_confidence,
         "grace_prediction": choice["tip"],
         "grace_odds": choice["odds"],
         "grace_confidence": choice["confidence"],
+        "markets": market_book(prediction["probabilities"], prices),
         "predicted_by": "Agent",
         "published": 1,
         "provider_match_id": fixture["id"],

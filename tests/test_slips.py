@@ -1,88 +1,93 @@
-"""The slip builder: reach the target, use as few legs as possible."""
+"""The slip builder: reach the target with few legs, and multiply, never add."""
 
+import json
 import unittest
 
 from wakamaria import slips
 
+RICH = [
+    {"tip": "Under 4.5", "odds": 1.09, "confidence": 0.90},
+    {"tip": "Over 1.5", "odds": 1.12, "confidence": 0.88},
+    {"tip": "1X", "odds": 1.15, "confidence": 0.86},
+    {"tip": "BTTS No", "odds": 1.42, "confidence": 0.70},
+    {"tip": "Over 2.5", "odds": 1.78, "confidence": 0.55},
+    {"tip": "1", "odds": 2.05, "confidence": 0.48},
+    {"tip": "X", "odds": 3.40, "confidence": 0.29},
+    {"tip": "2", "odds": 3.80, "confidence": 0.26},
+]
 
-def row(prediction, odds, confidence=0.9, name="M", outcome=None):
-    return {"name": name, "prediction": prediction, "odds": odds,
-            "confidence": confidence, "kickoff": "2026-11-29 15:00:00",
-            "outcome": outcome, "home_score": None, "away_score": None}
+
+def book(name="M", prediction="Under 4.5", odds=1.09, confidence=0.9,
+         outcome=None, home_score=None, away_score=None, rich=True):
+    row = {"name": name, "prediction": prediction, "odds": odds,
+           "confidence": confidence, "kickoff": "2026-11-29 15:00:00",
+           "result_confirmed": outcome is not None,
+           "outcome": outcome, "home_score": home_score, "away_score": away_score}
+    if rich:
+        row["markets"] = json.dumps(RICH)
+    return row
 
 
-class TestBuild(unittest.TestCase):
-    def test_a_single_leg_reaches_a_low_target(self):
-        slip = slips.build([row("Over 1.5", 1.60)], 1.5)
-        self.assertEqual(len(slip["legs"]), 1)
-        self.assertFalse(slip["short"])
+def day(count=30, **kwargs):
+    return [book(name=f"M{i}", **kwargs) for i in range(count)]
 
-    def test_it_adds_legs_until_the_target_is_met(self):
-        rows = [row("A", 1.10, 0.95), row("B", 1.10, 0.90),
-                row("C", 1.10, 0.85), row("D", 1.10, 0.80)]
-        slip = slips.build(rows, 1.4)          # 1.10 -> 1.21 -> 1.331 -> 1.464
-        self.assertEqual(len(slip["legs"]), 4)
-        self.assertGreaterEqual(slip["odds"], 1.4)
-        self.assertFalse(slip["short"])
 
-    def test_a_day_that_cannot_reach_the_target_is_flagged(self):
-        rows = [row("A", 1.10, 0.95), row("B", 1.10, 0.90)]   # max 1.21
-        slip = slips.build(rows, 1.5)
-        self.assertTrue(slip["short"])
+class TestLegCount(unittest.TestCase):
+    def test_a_slip_is_never_a_single_match(self):
+        for target in slips.TARGETS:
+            slip = slips.build(day(), target)
+            self.assertGreaterEqual(len(slip["legs"]), 2, f"{target} odds used one leg")
 
-    def test_it_stops_at_the_fewest_legs(self):
-        rows = [row("A", 2.00, 0.60), row("B", 1.10, 0.99), row("C", 1.10, 0.98)]
-        # The most likely leg is 1.10, but two of them still fall short of 2.0
-        # while the 2.00 leg gets there alone. Fewest legs wins.
-        slip = slips.build(rows, 2.0)
-        self.assertEqual(len(slip["legs"]), 1)
+    def test_one_to_three_odds_never_use_more_than_four_matches(self):
+        """The owner's rule: 'for 1 to 3 odds team max to be 4'."""
+        for target in (1.5, 2.0, 3.0):
+            for slip in slips.build_many(day(), target):
+                self.assertLessEqual(len(slip["legs"]), 4, f"{target} odds used {len(slip['legs'])} matches")
 
-    def test_the_most_likely_fixtures_are_taken_first(self):
-        rows = [row("A", 1.10, 0.50, "low"), row("B", 1.10, 0.99, "high")]
-        slip = slips.build(rows, 1.15)
-        self.assertEqual(slip["legs"][0]["name"], "high")
+    def test_two_odds_can_be_two_matches(self):
+        slip = slips.build(day(), 2.0)
+        self.assertEqual(len(slip["legs"]), 2)
 
-    def test_a_fixture_cannot_appear_twice(self):
-        rows = [row("A", 1.10, 0.9, "x")]
-        slip = slips.build(rows, 1.15)
-        self.assertTrue(slip["short"])
-        self.assertEqual(len(slip["legs"]), 1)
+    def test_three_odds_can_be_two_matches(self):
+        slip = slips.build(day(), 3.0)
+        self.assertLessEqual(len(slip["legs"]), 3)
 
-    def test_an_unreachable_target_is_flagged_not_faked(self):
-        slip = slips.build([row("A", 1.10, 0.9)], 10.0)
-        self.assertTrue(slip["short"])
-        self.assertLess(slip["odds"], 10.0)
+    def test_a_ten_odds_slip_is_not_sixteen_matches(self):
+        slip = slips.build(day(), 10.0)
+        self.assertLessEqual(len(slip["legs"]), slips.MAX_LEGS[10.0])
 
-    def test_rows_without_a_price_are_ignored(self):
-        rows = [row("A", 0), row("B", None), row("C", 1.10, 0.9)]
-        slip = slips.build(rows, 1.05)
-        self.assertEqual([leg["prediction"] for leg in slip["legs"]], ["C"])
+    def test_the_slip_lands_close_to_the_target(self):
+        for target in slips.TARGETS:
+            slip = slips.build(day(), target)
+            self.assertGreaterEqual(slip["odds"], target)
+            self.assertLess(slip["odds"], target * 1.5, f"{target} slipped to {slip['odds']}")
 
-    def test_rows_without_a_prediction_are_ignored(self):
-        rows = [{"odds": 5.0, "confidence": 0.9, "name": "no pick"}, row("A", 1.10, 0.9)]
-        self.assertEqual(len(slips.eligible(rows)), 1)
 
-    def test_an_empty_day_returns_nothing(self):
-        self.assertIsNone(slips.build([], 2.0))
-        self.assertEqual(slips.build_all([]), [])
+class TestOddsMultiply(unittest.TestCase):
+    def test_the_total_is_the_product_of_the_legs(self):
+        """Odds multiply at every bookmaker. Adding them would be a lie."""
+        for target in slips.TARGETS:
+            for slip in slips.build_many(day(), target):
+                product = 1.0
+                for leg in slip["legs"]:
+                    product *= leg["odds"]
+                self.assertAlmostEqual(slip["odds"], round(product, 2), places=2)
 
-    def test_every_target_is_offered_when_the_day_is_big_enough(self):
-        rows = [row(f"P{i}", 1.10, 0.9 - i * 0.01, f"M{i}") for i in range(40)]
-        groups = slips.build_all(rows)
-        self.assertEqual([g["target"] for g in groups], list(slips.TARGETS))
-        for group in groups:
-            for slip in group["slips"]:
-                self.assertGreaterEqual(slip["odds"], slip["target"])
+    def test_the_total_is_never_the_sum(self):
+        for target in slips.TARGETS:
+            for slip in slips.build_many(day(), target):
+                total = sum(leg["odds"] for leg in slip["legs"])
+                self.assertNotAlmostEqual(slip["odds"], round(total, 2), places=2)
 
-    def test_a_busy_day_offers_several_slips_for_the_same_target(self):
-        rows = [row(f"P{i}", 1.10, 0.9, f"M{i}") for i in range(30)]
-        group = [g for g in slips.build_all(rows) if g["target"] == 2.0][0]
-        self.assertGreater(len(group["slips"]), 1, "one slip per target is not enough")
 
-    def test_slips_for_one_target_never_share_a_fixture(self):
-        """Two slips that repeat a leg are the same bet twice."""
-        rows = [row(f"P{i}", 1.10, 0.9, f"M{i}") for i in range(30)]
-        for group in slips.build_all(rows):
+class TestChoice(unittest.TestCase):
+    def test_a_fixture_appears_once_per_slip(self):
+        slip = slips.build(day(), 3.0)
+        names = [leg["name"] for leg in slip["legs"]]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_no_two_slips_share_a_fixture(self):
+        for group in slips.build_all(day(40)):
             seen = set()
             for slip in group["slips"]:
                 names = {leg["name"] for leg in slip["legs"]}
@@ -90,31 +95,71 @@ class TestBuild(unittest.TestCase):
                 seen |= names
 
     def test_the_number_of_slips_is_capped(self):
-        rows = [row(f"P{i}", 1.10, 0.9, f"M{i}") for i in range(60)]
-        group = [g for g in slips.build_all(rows) if g["target"] == 1.5][0]
+        group = [g for g in slips.build_all(day(60)) if g["target"] == 2.0][0]
         self.assertLessEqual(len(group["slips"]), slips.MAX_SLIPS)
 
-    def test_a_big_target_gets_fewer_slips_than_a_small_one(self):
-        rows = [row(f"P{i}", 1.10, 0.9, f"M{i}") for i in range(30)]
-        groups = {g["target"]: g["slips"] for g in slips.build_all(rows)}
-        self.assertGreater(len(groups[1.5]), len(groups[10.0]))
+    def test_a_day_without_long_prices_cannot_reach_a_big_target(self):
+        plain = [book(name=f"M{i}", rich=False) for i in range(30)]   # every price 1.09
+        self.assertIsNone(slips.build(plain, 3.0))
+        self.assertIsNone(slips.build(plain, 10.0))
 
-    def test_a_short_day_skips_the_targets_it_cannot_reach(self):
-        rows = [row(f"P{i}", 1.10, 0.9, f"M{i}") for i in range(3)]   # max 1.331
-        self.assertEqual(slips.build_all(rows), [])
+    def test_fixtures_without_a_market_book_cannot_make_a_short_slip(self):
+        """Every plain pick is priced ~1.09, so four of them reach only 1.41.
+        Under the four-match rule that day simply cannot build a 1.5 slip."""
+        plain = [book(name=f"M{i}", rich=False) for i in range(20)]
+        self.assertIsNone(slips.build(plain, 1.5))
+        self.assertEqual(slips.build_all(plain), [])
+
+    def test_an_empty_day_returns_nothing(self):
+        self.assertIsNone(slips.build([], 2.0))
+        self.assertEqual(slips.build_all([]), [])
+
+
+class TestOptions(unittest.TestCase):
+    def test_the_whole_market_book_is_read(self):
+        options = slips.options_of(book())
+        self.assertGreater(len(options), 5)
+
+    def test_the_published_pick_is_the_fallback(self):
+        options = slips.options_of(book(rich=False))
+        self.assertEqual(len(options), 1)
+        self.assertEqual(options[0]["tip"], "Under 4.5")
+
+    def test_a_broken_market_book_falls_back(self):
+        row = book()
+        row["markets"] = "{not json"
+        self.assertEqual(len(slips.options_of(row)), 1)
+
+    def test_an_option_without_a_price_is_dropped(self):
+        row = book()
+        row["markets"] = json.dumps([{"tip": "X", "odds": 0}, {"tip": "1X", "odds": 1.5}])
+        self.assertEqual([o["tip"] for o in slips.options_of(row)], ["1X"])
 
 
 class TestSettlement(unittest.TestCase):
+    def test_a_leg_is_settled_from_the_score_not_the_stored_pick(self):
+        """A slip leg can be a different market from the published pick."""
+        leg = book(prediction="Over 2.5", home_score=3, away_score=1)
+        leg["result_confirmed"] = True
+        self.assertEqual(slips.outcome_of(leg), "Win")
+
+    def test_an_unplayed_leg_is_pending(self):
+        leg = book(outcome=None)
+        self.assertIsNone(slips.outcome_of(leg))
+
     def test_a_slip_with_a_lost_leg_is_lost(self):
-        slip = {"legs": [row("A", 1.1, outcome="Win"), row("B", 1.1, outcome="Lose")]}
+        slip = {"legs": [book(name="A", home_score=1, away_score=0, outcome="Win"),
+                         book(name="B", prediction="Over 2.5", home_score=0, away_score=0, outcome="Lose")]}
         self.assertFalse(slips.settled(slip))
 
     def test_a_slip_wins_only_when_every_leg_wins(self):
-        slip = {"legs": [row("A", 1.1, outcome="Win"), row("B", 1.1, outcome="Win")]}
+        slip = {"legs": [book(name="A", home_score=1, away_score=0, outcome="Win"),
+                         book(name="B", home_score=1, away_score=0, outcome="Win")]}
         self.assertTrue(slips.settled(slip))
 
     def test_an_unsettled_leg_leaves_the_slip_pending(self):
-        slip = {"legs": [row("A", 1.1, outcome="Win"), row("B", 1.1, outcome=None)]}
+        slip = {"legs": [book(name="A", home_score=1, away_score=0, outcome="Win"),
+                         book(name="B", outcome=None)]}
         self.assertIsNone(slips.settled(slip))
 
 

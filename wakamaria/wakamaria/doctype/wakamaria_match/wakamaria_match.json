@@ -38,7 +38,8 @@
   "grace_odds",
   "grace_confidence",
   "grace_outcome",
-  "notes"
+  "notes",
+  "markets"
  ],
  "fields": [
   {
@@ -264,6 +265,13 @@
    "default": "Pending",
    "options": "Pending\nWin\nLose",
    "read_only": 1
+  },
+  {
+   "fieldname": "markets",
+   "fieldtype": "Long Text",
+   "label": "Market Prices",
+   "description": "Every priced option for this fixture as JSON, so slips can build to a target odds without recomputing the model.",
+   "hidden": 1
   }
  ],
  "permissions": [
