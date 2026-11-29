@@ -62,13 +62,16 @@ def slips(day=None):
                 "target": slip["target"],
                 "odds": slip["odds"],
                 "won": builder.settled(slip),
+                # Legs are plain dicts once the builder has rewritten them, so
+                # read them by key: attribute access only works on Frappe rows.
                 "legs": [{
-                    "name": leg.name, "league": leg.league,
-                    "home_team": leg.home_team, "away_team": leg.away_team,
-                    "kickoff": leg.kickoff, "prediction": leg.prediction,
-                    "odds": leg.odds, "outcome": builder.outcome_of(leg),
-                    "result_confirmed": leg.result_confirmed,
-                    "home_score": leg.home_score, "away_score": leg.away_score,
+                    "name": leg["name"], "league": leg["league"],
+                    "home_team": leg["home_team"], "away_team": leg["away_team"],
+                    "kickoff": leg["kickoff"], "prediction": leg["prediction"],
+                    "odds": leg["odds"], "outcome": builder.outcome_of(leg),
+                    "result_confirmed": leg.get("result_confirmed"),
+                    "home_score": leg.get("home_score"),
+                    "away_score": leg.get("away_score"),
                 } for leg in slip["legs"]],
             })
         groups.append({"target": group["target"], "slips": slips_out})

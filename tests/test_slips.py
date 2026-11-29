@@ -19,7 +19,8 @@ RICH = [
 
 def book(name="M", prediction="Under 4.5", odds=1.09, confidence=0.9,
          outcome=None, home_score=None, away_score=None, rich=True):
-    row = {"name": name, "prediction": prediction, "odds": odds,
+    row = {"name": name, "league": "Bundesliga", "home_team": f"Home {name}",
+           "away_team": f"Away {name}", "prediction": prediction, "odds": odds,
            "confidence": confidence, "kickoff": "2026-11-29 15:00:00",
            "result_confirmed": outcome is not None,
            "outcome": outcome, "home_score": home_score, "away_score": away_score}
@@ -134,6 +135,21 @@ class TestOptions(unittest.TestCase):
         row = book()
         row["markets"] = json.dumps([{"tip": "X", "odds": 0}, {"tip": "1X", "odds": 1.5}])
         self.assertEqual([o["tip"] for o in slips.options_of(row)], ["1X"])
+
+
+class TestLegShape(unittest.TestCase):
+    """The API copies legs by key; a Frappe row supports both, a plain dict
+    only supports by-key access, and dict(row) makes a plain dict."""
+
+    def test_a_leg_carries_every_field_the_page_needs(self):
+        leg = slips.build(day(6), 2.0)["legs"][0]
+        for key in ("name", "league", "home_team", "away_team", "kickoff", "prediction", "odds"):
+            self.assertIn(key, leg)
+
+    def test_legs_are_plain_dicts_so_by_key_access_is_the_only_safe_one(self):
+        leg = slips.build(day(6), 2.0)["legs"][0]
+        self.assertIs(type(leg), dict)
+        self.assertFalse(hasattr(leg, "name"))
 
 
 class TestSettlement(unittest.TestCase):
