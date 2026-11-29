@@ -170,8 +170,76 @@
     render();
   }
   document.addEventListener('error',e=>{if(e.target.matches('[data-league-image]')&&e.target.src!==defaultImage)e.target.src=defaultImage},true);
-  document.addEventListener('click',e=>{const dateTrigger=e.target.closest('#date-trigger');if(dateTrigger){toggleCalendar(document.getElementById('calendar').hidden);return}const calNav=e.target.closest('[data-cal-nav]');if(calNav){shiftMonth(Number(calNav.dataset.calNav));return}const calDay=e.target.closest('[data-cal-day]');if(calDay){selectedDate=calDay.dataset.calDay;toggleCalendar(false);render();return}const calClear=e.target.closest('[data-cal-clear]');if(calClear){selectedDate='All dates';toggleCalendar(false);render();return}if(!e.target.closest('.date-picker'))toggleCalendar(false);const league=e.target.closest('[data-league]');if(league){selectedLeague=league.dataset.league;render()}const tab=e.target.closest('[data-status]');if(tab)setStatus(tab.dataset.status);const detail=e.target.closest('[data-id]');if(detail)details(detail.dataset.id);if(e.target.id==='close'||e.target.id==='modal')document.getElementById('modal').classList.remove('open')});
-  document.getElementById('search').addEventListener('input',e=>{search=e.target.value;render()});document.querySelectorAll('[data-rule]').forEach(b=>b.addEventListener('click',()=>{selectedRule=b.dataset.rule;document.querySelectorAll('[data-rule]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render();}));document.getElementById('predictions-link').addEventListener('click',()=>setStatus('all'));document.getElementById('results-link').addEventListener('click',()=>setStatus('finished'));document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.getElementById('modal').classList.remove('open');toggleCalendar(false)}});
+  document.addEventListener('click',e=>{const dateTrigger=e.target.closest('#date-trigger');if(dateTrigger){toggleCalendar(document.getElementById('calendar').hidden);return}const calNav=e.target.closest('[data-cal-nav]');if(calNav){shiftMonth(Number(calNav.dataset.calNav));return}const calDay=e.target.closest('[data-cal-day]');if(calDay){selectedDate=calDay.dataset.calDay;toggleCalendar(false);render();return}const calClear=e.target.closest('[data-cal-clear]');if(calClear){selectedDate='All dates';toggleCalendar(false);render();return}if(!e.target.closest('.date-picker'))toggleCalendar(false);const league=e.target.closest('[data-league]');if(league){selectedLeague=league.dataset.league;setView('predictions');render()}const tab=e.target.closest('[data-status]');if(tab)setStatus(tab.dataset.status);const detail=e.target.closest('[data-id]');if(detail)details(detail.dataset.id);if(e.target.id==='close'||e.target.id==='modal')document.getElementById('modal').classList.remove('open')});
+  document.getElementById('search').addEventListener('input',e=>{search=e.target.value;render()});document.querySelectorAll('[data-rule]').forEach(b=>b.addEventListener('click',()=>{selectedRule=b.dataset.rule;document.querySelectorAll('[data-rule]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render();}));document.getElementById('predictions-link').addEventListener('click',()=>{setView('predictions');setStatus('all')});document.getElementById('results-link').addEventListener('click',()=>{setView('predictions');setStatus('finished')});document.getElementById('slips-link').addEventListener('click',e=>{e.preventDefault();setView('slips')});document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.getElementById('modal').classList.remove('open');toggleCalendar(false)}});
+
+  // ---- Slips: a view inside this page, built from the same fixtures ----
+  const SLIP_TARGETS=[1.5,2,3,4,5,10];
+  const SLIP_LETTERS='ABCDEFGH';
+  const isoLocal=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const slipDays=[1,0,-1].map(offset=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-offset);
+    return {offset,date:isoLocal(d),title:offset===1?'Yesterday':offset===0?'Today':'Tomorrow'};});
+  const slipCache={},slipOpen={};
+  let slipReady=false;
+  async function loadSlipDay(date){
+    if(slipCache[date])return slipCache[date];
+    try{const r=await fetch('/api/method/wakamaria.api.slips?day='+encodeURIComponent(date),{cache:'no-store'});
+      const j=await r.json();slipCache[date]=j.message||{groups:[]};}
+    catch(_){slipCache[date]={groups:[],failed:true};}
+    return slipCache[date];
+  }
+  function slipLeg(l){
+    const meta=[l.league,String(l.kickoff||'').slice(11,16)].filter(Boolean).join(' · ');
+    return `<div class="slip-leg"><div class="slip-teams">${esc(l.home_team)} v ${esc(l.away_team)}<span class="slip-meta">${esc(meta)}</span></div><span class="slip-pick">${esc(l.prediction)}</span><span class="slip-price">${fmtOdds(l.odds)}</span></div>`;
+  }
+  function slipCard(slip,index,total){
+    const name=total>1?`Slip ${SLIP_LETTERS[index]||index+1}`:'Slip';
+    const result=slip.won===true?'<span class="outcome correct">✓ Win</span>':slip.won===false?'<span class="outcome incorrect">✕ Lose</span>':'<span class="outcome pending">◷ Pending</span>';
+    return `<div class="slip-card"><div class="slip-card-head"><span class="slip-name">${name}</span><span class="slip-count">${slip.legs.length} ${slip.legs.length===1?'match':'matches'}</span></div>${slip.legs.map(slipLeg).join('')}<div class="slip-foot"><span>Total odds <b>${fmtOdds(slip.odds)}</b></span>${result}</div></div>`;
+  }
+  function renderSlips(){
+    const host=document.getElementById('slips-view');
+    if(!host)return;
+    if(!slipReady){host.innerHTML='<div class="empty">Loading slips…</div>';return;}
+    host.innerHTML=slipDays.map(day=>{
+      const data=slipCache[day.date]||{groups:[]};
+      const groups=data.groups||[];
+      const chosen=slipOpen[day.date]??null;
+      const group=chosen==null?null:groups.find(g=>g.target===chosen);
+      const chips=SLIP_TARGETS.map(t=>{
+        const off=!groups.some(g=>g.target===t);
+        return `<button class="slip-chip${chosen===t?' on':''}" data-slip-day="${day.date}" data-slip-target="${t}"${off?' disabled':''}>${SLIP_TARGETS.indexOf(t)===0?'1.5':t} odds</button>`;
+      }).join('');
+      const body=group?group.slips.map((slip,i)=>slipCard(slip,i,group.slips.length)).join('')
+        :`<div class="empty" style="margin-top:12px">${groups.length?'Pick the odds you want above.':'No published predictions for this day yet.'}</div>`;
+      return `<section class="slip-day"><div class="slip-day-head"><span class="slip-day-title">${day.title}</span><span class="slip-day-date">${day.date}</span><span class="slip-day-n">${data.matches||0} matches</span></div><div class="slip-chips">${chips}</div>${body}</section>`;
+    }).join('');
+  }
+  async function ensureSlips(){
+    if(slipReady)return;
+    await Promise.all(slipDays.map(d=>loadSlipDay(d.date)));
+    slipReady=true;
+    renderSlips();
+  }
+  function setView(view){
+    const slips=view==='slips';
+    document.getElementById('predictions-view').hidden=slips;
+    document.getElementById('slips-view').hidden=!slips;
+    document.getElementById('slips-link').classList.toggle('active',slips);
+    
+    document.getElementById('section-title').textContent=slips?'Football slip':'Football predictions';
+    document.getElementById('section-desc').textContent=slips
+      ?'Pick the odds you want. Any league, any market — one slip or several, so a single loss does not take them all.'
+      :'Explore matches and see how predictions played out.';
+    if(slips){renderSlips();ensureSlips();}
+  }
+  document.getElementById('slips-view').addEventListener('click',e=>{
+    const chip=e.target.closest('[data-slip-target]');
+    if(!chip||chip.disabled)return;
+    const date=chip.dataset.slipDay,target=Number(chip.dataset.slipTarget);
+    slipOpen[date]=slipOpen[date]===target?null:target;
+    renderSlips();
+  });
   let loaded=false, loading=false;
   async function refreshMatches() {
     if (loading) return;

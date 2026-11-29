@@ -1,4 +1,4 @@
-"""Guards the slips page and its endpoint wiring."""
+"""The slips view lives inside the predictions page, not on a page of its own."""
 
 import pathlib
 import unittest
@@ -6,36 +6,47 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-class TestSlipsPage(unittest.TestCase):
+class TestSlipsView(unittest.TestCase):
     def setUp(self):
-        self.html = (ROOT / "wakamaria" / "www" / "slips.html").read_text(encoding="utf-8")
+        self.page = (ROOT / "wakamaria" / "www" / "wakamaria.html").read_text(encoding="utf-8")
+        self.js = (ROOT / "wakamaria" / "public" / "js" / "website.js").read_text(encoding="utf-8")
 
-    def test_the_page_exists_and_calls_the_endpoint(self):
-        self.assertIn("wakamaria.api.slips", self.html)
+    def test_there_is_no_separate_slips_page(self):
+        self.assertFalse((ROOT / "wakamaria" / "www" / "slips.html").exists())
+
+    def test_slips_is_a_nav_item_beside_predictions_and_results(self):
+        self.assertIn('id="slips-link"', self.page)
+        self.assertNotIn('href="/slips"', self.page)  # nothing links out to a separate page
+
+    def test_slips_renders_inside_the_predictions_shell(self):
+        self.assertIn('id="slips-view"', self.page)
+        self.assertIn('id="predictions-view"', self.page)
+        self.assertIn('setView', self.js)
+
+    def test_the_heading_becomes_football_slip(self):
+        self.assertIn("Football slip", self.js)
+        self.assertIn('id="section-title"', self.page)
+
+    def test_the_sidebar_stays_on_every_view(self):
+        """The owner: "sidebar must remain to all pages"."""
+        self.assertNotIn("slips-mode", self.page)
+        self.assertNotIn("slips-mode", self.js)
 
     def test_all_six_targets_are_offered(self):
-        for target in ("1.5", "2", "3", "4", "5", "10"):
-            self.assertIn(f"{target}", self.html)
-        self.assertIn("TARGETS = [1.5, 2, 3, 4, 5, 10]", self.html)
+        self.assertIn("SLIP_TARGETS=[1.5,2,3,4,5,10]", self.js)
 
     def test_the_three_days_are_present(self):
         for day in ("Yesterday", "Today", "Tomorrow"):
-            self.assertIn(day, self.html)
+            self.assertIn(day, self.js)
 
     def test_several_slips_can_be_shown_per_target(self):
-        self.assertIn("groups", self.html)
-        self.assertIn("Slip", self.html)
+        self.assertIn("slipCard(slip,i,group.slips.length)", self.js)
 
     def test_no_win_chance_is_shown(self):
-        """The owner asked for odds only on the slip, no probability figure."""
-        lowered = self.html.lower()
-        self.assertNotIn("win chance", lowered)
-        self.assertNotIn("probability", lowered)
-        self.assertNotIn("chance", lowered)
-
-    def test_the_other_pages_link_to_slips(self):
-        main = (ROOT / "wakamaria" / "www" / "wakamaria.html").read_text(encoding="utf-8")
-        self.assertIn('href="/slips"', main)
+        """The owner asked for odds only on a slip, no probability figure."""
+        lowered = self.js.lower()
+        for word in ("win chance", "probability", "chance"):
+            self.assertNotIn(word, lowered)
 
 
 if __name__ == "__main__":
