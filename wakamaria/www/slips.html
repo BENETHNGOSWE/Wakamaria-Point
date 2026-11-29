@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slips · Wakamaria</title>
+<style>
+:root{--green:#156c4e;--deep:#10382d;--ink:#172b24;--muted:#7c8d84;--line:#e8eee9;--paper:#f4f7f4;--lime:#d7efb3}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--paper)}
+a{color:inherit;text-decoration:none}
+.topbar{background:var(--deep);color:#fff;padding:0 22px;height:64px;display:flex;align-items:center;gap:26px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:19px}
+.brandmark{width:30px;height:30px;border-radius:8px;background:var(--lime);color:var(--deep);display:grid;place-items:center;font-weight:800}
+.nav{display:flex;gap:4px;margin-left:14px}
+.nav a{padding:8px 13px;border-radius:8px;font-size:13.5px;color:#cfe0d5}
+.nav a:hover{background:rgba(255,255,255,.08);color:#fff}
+.nav a.active{background:rgba(215,239,179,.16);color:#fff;font-weight:600}
+.wrap{max-width:1100px;margin:0 auto;padding:26px 22px 60px}
+h1{font-size:23px;margin:0 0 4px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:22px}
+.day{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.day-head{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.day-title{font-weight:700;font-size:15px}
+.day-date{color:var(--muted);font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--paper);border-radius:9px;padding:9px 16px;font-size:13.5px;font-weight:600;cursor:pointer;color:var(--ink)}
+.chip:hover{border-color:#bcd3c6}
+.chip.on{background:var(--green);border-color:var(--green);color:#fff}
+.chip:disabled{opacity:.38;cursor:not-allowed}
+.slip{margin-top:14px;border-top:1px dashed var(--line);padding-top:14px}
+.legs{display:flex;flex-direction:column;gap:1px;background:var(--line);border-radius:10px;overflow:hidden}
+.leg{background:#fff;display:grid;grid-template-columns:1fr auto auto;gap:14px;padding:11px 14px;align-items:center;font-size:13.5px}
+.leg .teams{font-weight:600}
+.leg .pick{color:var(--green);font-weight:600}
+.leg .price{font-variant-numeric:tabular-nums;font-weight:700;min-width:46px;text-align:right}
+.leg .kick{color:var(--muted);font-size:11.5px;font-weight:400;display:block;margin-top:2px}
+.slip-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}.slip-name{font-weight:700;font-size:13px;color:var(--green);letter-spacing:.04em;text-transform:uppercase}.slip-n{color:var(--muted);font-size:12px}.total{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:14px}
+.total b{font-size:17px}
+.badge{padding:4px 11px;border-radius:20px;font-size:12px;font-weight:600}
+.badge.win{background:#e6f5ec;color:#1f7a4d}
+.badge.lose{background:#fdeaea;color:#b03a3a}
+.badge.pend{background:#f1f3f1;color:var(--muted)}
+.empty{color:var(--muted);font-size:13px;padding:14px 0}
+.foot{color:var(--muted);font-size:11.5px;margin-top:26px;text-align:center}
+@media(max-width:640px){.topbar{gap:12px;padding:0 14px}.brand span.name{display:none}.wrap{padding:18px 12px 50px}.leg{grid-template-columns:1fr auto;row-gap:4px}.leg .kick{display:none}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/wakamaria"><span class="brandmark">w</span><span class="name">waka<span style="opacity:.7">maria.</span></span></a>
+  <nav class="nav">
+    <a href="/wakamaria">Predictions</a>
+    <a href="/wakamaria#results">Results</a>
+    <a href="/slips" class="active">Slips</a>
+  </nav>
+</header>
+
+<div class="wrap">
+  <h1>Slips</h1>
+  <p class="sub">Built from that day's predictions. Mixed leagues, any market — the aim is simply to reach the odds you pick.</p>
+  <div id="days"></div>
+  <p class="foot">Predictions are for information only.</p>
+</div>
+
+<script>
+(function(){
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const TARGETS = [1.5, 2, 3, 4, 5, 10];
+  const LABEL = {1.5:'1.5', 2:'2', 3:'3', 4:'4', 5:'5', 10:'10'};
+
+  const key = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const today = new Date();
+  const DAYS = [1, 0, -1].map(offset => {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+    return {offset, date:key(d), title: offset === 1 ? 'Yesterday' : offset === 0 ? 'Today' : 'Tomorrow'};
+  });
+
+  const cache = {};
+  const open = {};   // date -> selected target
+
+  async function load(date){
+    if (cache[date]) return cache[date];
+    const res = await fetch(`/api/method/wakamaria.api.slips?day=${encodeURIComponent(date)}`);
+    const data = await res.json();
+    cache[date] = data.message || {slips:[], matches:0};
+    return cache[date];
+  }
+
+  function legRow(leg){
+    const time = String(leg.kickoff||'').slice(11,16);
+    return `<div class="leg">
+      <div><span class="teams">${esc(leg.home_team)} v ${esc(leg.away_team)}</span><span class="kick">${esc(leg.league)}${time?' · '+esc(time):''}</span></div>
+      <div class="pick">${esc(leg.prediction)}</div>
+      <div class="price">${Number(leg.odds).toFixed(2)}</div>
+    </div>`;
+  }
+
+  const LETTERS = ['A','B','C','D','E','F','G','H'];
+
+  function slipPanel(slip, index, total){
+    const badge = slip.won === true ? '<span class="badge win">Won</span>'
+                : slip.won === false ? '<span class="badge lose">Lost</span>'
+                : '<span class="badge pend">Pending</span>';
+    const name = total > 1 ? `Slip ${LETTERS[index] || index + 1}` : 'Slip';
+    return `<div class="slip">
+      <div class="slip-head"><span class="slip-name">${name}</span><span class="slip-n">${slip.legs.length} ${slip.legs.length===1?'match':'matches'}</span></div>
+      <div class="legs">${slip.legs.map(legRow).join('')}</div>
+      <div class="total"><span>Total odds <b>${Number(slip.odds).toFixed(2)}</b></span>${badge}</div>
+    </div>`;
+  }
+
+  function paint(){
+    document.getElementById('days').innerHTML = DAYS.map(day => {
+      const chosen = open[day.date] ?? null;
+      const data = cache[day.date];
+      const groups = (data && data.groups) || [];
+      const group = chosen ? groups.find(g => g.target === chosen) : null;
+      const available = data ? groups.map(g => g.target) : null;
+      const chips = TARGETS.map(t => {
+        const disabled = available && !available.includes(t) ? 'disabled' : '';
+        return `<button class="chip ${chosen===t?'on':''}" data-date="${day.date}" data-target="${t}" ${disabled}>${LABEL[t]} odds</button>`;
+      }).join('');
+      return `<section class="day">
+        <div class="day-head"><span class="day-title">${day.title}</span><span class="day-date">${day.date}</span></div>
+        <div class="chips">${chips}</div>
+        ${data && !groups.length ? '<p class="empty">No predictions published for this day.</p>' : ''}
+        ${group ? group.slips.map((slip, i) => slipPanel(slip, i, group.slips.length)).join('') : ''}
+      </section>`;
+    }).join('');
+  }
+
+  async function choose(date, target){
+    open[date] = open[date] === target ? null : target;
+    paint();
+    if (open[date] === null) return;
+    await load(date);
+    paint();
+  }
+
+  document.addEventListener('click', e => {
+    const chip = e.target.closest('[data-target]');
+    if (chip && !chip.disabled) choose(chip.dataset.date, Number(chip.dataset.target));
+  });
+
+  (async () => {
+    await Promise.all(DAYS.map(d => load(d.date)));
+    paint();
+  })();
+})();
+</script>
+</body>
+</html>

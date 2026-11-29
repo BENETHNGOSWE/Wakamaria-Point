@@ -32,3 +32,44 @@ def match_details(name):
                 continue
         return sorted(output, key=lambda x: x["date"], reverse=True)[:3]
     return {"home":recent(row.provider_home_team_id), "away":recent(row.provider_away_team_id)}
+
+
+@frappe.whitelist(allow_guest=True)
+def slips(day=None):
+    """Slips for a date, built from that day's published predictions.
+
+    `day` is an ISO date; omit it for today in the site's timezone.
+    """
+    from frappe.utils import getdate
+    from wakamaria import slips as builder
+
+    wanted = getdate(day) if day else getdate()
+    enabled = {x.name for x in frappe.get_all("Wakamaria League", filters={"enabled": 1}, fields=["name"])}
+    rows = frappe.get_all(
+        "Wakamaria Match",
+        filters={"published": 1, "league": ["in", list(enabled) or [""]]},
+        fields=["name", "league", "home_team", "away_team", "kickoff", "prediction",
+                "odds", "confidence", "result_confirmed", "home_score", "away_score",
+                "outcome", "provider_status"],
+        order_by="kickoff asc", limit_page_length=500)
+
+    same_day = [r for r in rows if str(r.kickoff or "")[:10] == str(wanted)]
+    groups = []
+    for group in builder.build_all(same_day):
+        slips_out = []
+        for slip in group["slips"]:
+            slips_out.append({
+                "target": slip["target"],
+                "odds": slip["odds"],
+                "won": builder.settled(slip),
+                "legs": [{
+                    "name": leg.name, "league": leg.league,
+                    "home_team": leg.home_team, "away_team": leg.away_team,
+                    "kickoff": leg.kickoff, "prediction": leg.prediction,
+                    "odds": leg.odds, "outcome": leg.outcome,
+                    "result_confirmed": leg.result_confirmed,
+                    "home_score": leg.home_score, "away_score": leg.away_score,
+                } for leg in slip["legs"]],
+            })
+        groups.append({"target": group["target"], "slips": slips_out})
+    return {"date": str(wanted), "matches": len(same_day), "groups": groups}
