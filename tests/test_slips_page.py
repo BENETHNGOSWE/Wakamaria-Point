@@ -27,6 +27,21 @@ class TestSlipsView(unittest.TestCase):
         self.assertIn("Football slip", self.js)
         self.assertIn('id="section-title"', self.page)
 
+    def test_the_page_compiles_as_a_jinja_template(self):
+        """Frappe renders www pages through Jinja. A CSS rule such as
+        "@media(...){#slips-view" opens a Jinja comment and breaks the page."""
+        import jinja2
+        for path in sorted((ROOT / "wakamaria" / "www").glob("*.html")):
+            source = path.read_text(encoding="utf-8")
+            try:
+                jinja2.Environment().parse(source)
+            except jinja2.TemplateSyntaxError as exc:
+                self.fail(f"{path.name} does not compile: {exc}")
+
+    def test_no_jinja_comment_or_expression_tokens_in_css(self):
+        for token in ("{#", "{{", "{%"):
+            self.assertNotIn(token, self.page, f"{token} in the page will be read by Jinja")
+
     def test_the_sidebar_stays_on_every_view(self):
         """The owner: "sidebar must remain to all pages"."""
         self.assertNotIn("slips-mode", self.page)
