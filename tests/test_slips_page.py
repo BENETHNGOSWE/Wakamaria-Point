@@ -57,6 +57,10 @@ class TestSlipsView(unittest.TestCase):
     def test_several_slips_can_be_shown_per_target(self):
         self.assertIn("slipCard(slip,i,group.slips.length)", self.js)
 
+    def test_a_failed_load_says_so_instead_of_looking_empty(self):
+        self.assertIn("data.failed", self.js)
+        self.assertIn("Could not load slips", self.js)
+
     def test_no_win_chance_is_shown(self):
         """The owner asked for odds only on a slip, no probability figure."""
         lowered = self.js.lower()

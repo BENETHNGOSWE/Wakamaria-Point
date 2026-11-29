@@ -234,6 +234,84 @@ def _run(settings):
     return summary
 
 
+
+def backfill_markets(days=2):
+    """Fill the market book on fixtures published before it existed.
+
+    The agent skips a fixture that already has a row, so rows created before
+    the `markets` field was added keep an empty book and can never make a slip.
+    This re-prices those fixtures in place and touches nothing the site shows:
+    `prediction`, `odds` and the Grace columns are left exactly as they are.
+
+    Run it once after the migrate that adds the field.
+    """
+    settings = frappe.get_single("Wakamaria Settings")
+    config = resolve_config(settings)
+    margin = config["margin"]
+
+    rows = frappe.get_all(
+        "Wakamaria League", filters={"enabled": 1},
+        fields=["name", "league_name", "country", "provider_code"])
+    leagues = {str(row.provider_code).upper(): row for row in rows if row.provider_code}
+    by_country = {((row.country or "").casefold(), (row.league_name or "").casefold()): row
+                  for row in rows}
+    name_counts = {}
+    for row in rows:
+        key = (row.league_name or "").casefold()
+        name_counts[key] = name_counts.get(key, 0) + 1
+    by_name = {(row.league_name or "").casefold(): row for row in rows
+               if name_counts[(row.league_name or "").casefold()] == 1}
+
+    try:
+        upcoming = _all_fixtures(config["horizon_hours"])
+    except Exception as error:
+        return f"Fixture fetch failed: {_describe_error(error)}."
+
+    strengths = _team_strengths(leagues, upcoming)
+    budget = {"fetches": 0}
+    filled = already = failed = 0
+
+    for fixture in upcoming:
+        league = (leagues.get(fixture["competition_code"])
+                  or by_country.get(((fixture.get("source_country") or "").casefold(),
+                                     (fixture.get("competition_name") or "").casefold()))
+                  or by_name.get((fixture.get("competition_name") or "").casefold()))
+        if not league:
+            continue
+        existing = _existing_row(league, fixture)
+        if not existing:
+            continue
+        if frappe.db.get_value("Wakamaria Match", existing["name"], "markets"):
+            already += 1
+            continue
+        try:
+            prediction = model.predict(
+                _history(fixture["home_id"], budget),
+                _history(fixture["away_id"], budget),
+                home_id=fixture["home_id"], home_name=fixture["home_name"],
+                away_id=fixture["away_id"], away_name=fixture["away_name"],
+                home_strength=(strengths or {}).get(fixture["home_id"]),
+                away_strength=(strengths or {}).get(fixture["away_id"]),
+            )
+            prices = odds.resolve(
+                prediction["probabilities"],
+                home_team=fixture["home_name"],
+                away_team=fixture["away_name"],
+                provider_code=league.provider_code,
+                margin=margin,
+            )
+            frappe.db.set_value("Wakamaria Match", existing["name"], "markets",
+                                market_book(prediction["probabilities"], prices))
+            filled += 1
+        except Exception as error:
+            failed += 1
+            frappe.log_error(title="Wakamaria market backfill failed",
+                             message=f"{existing['name']}: {_describe_error(error)}")
+
+    frappe.db.commit()
+    return (f"Market book: filled {filled}, already present {already}, "
+            f"failed {failed}. Slips can now be built for those fixtures.")
+
 def enable_accuracy_band():
     """Raise the confidence ceiling on an existing site.
 

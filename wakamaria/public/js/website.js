@@ -210,8 +210,11 @@
         const off=!groups.some(g=>g.target===t);
         return `<button class="slip-chip${chosen===t?' on':''}" data-slip-day="${day.date}" data-slip-target="${t}"${off?' disabled':''}>${SLIP_TARGETS.indexOf(t)===0?'1.5':t} odds</button>`;
       }).join('');
+      const empty = data.failed
+        ? 'Could not load slips for this day. Check the site log.'
+        : groups.length ? 'Pick the odds you want above.' : 'No published predictions for this day yet.';
       const body=group?group.slips.map((slip,i)=>slipCard(slip,i,group.slips.length)).join('')
-        :`<div class="empty" style="margin-top:12px">${groups.length?'Pick the odds you want above.':'No published predictions for this day yet.'}</div>`;
+        :`<div class="empty" style="margin-top:12px">${empty}</div>`;
       return `<section class="slip-day"><div class="slip-day-head"><span class="slip-day-title">${day.title}</span><span class="slip-day-date">${day.date}</span><span class="slip-day-n">${data.matches||0} matches</span></div><div class="slip-chips">${chips}</div>${body}</section>`;
     }).join('');
   }
