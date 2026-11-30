@@ -132,25 +132,29 @@ def _attempt(pool, target, legs_wanted):
     return {"target": float(target), "odds": round(total, 2), "legs": legs, "short": False}
 
 
-def build(rows, target):
+def build(rows, target, cap=None):
     """The best slip for this target, or None if the day cannot supply one.
 
     A slip is at least two matches; one leg is just a single bet. Among the leg
     counts allowed for the target, the one that lands closest to the target
     wins, so a 5-odds slip is 5.64 rather than 11.56.
+
+    `cap` overrides the leg limit, which only the review uses: it asks what the
+    published picks would have done with no four-match rule in the way.
     """
     pool = eligible(rows)
     if not pool:
         return None
     best = None
-    for legs_wanted in range(2, max_legs(target) + 1):
+    limit_on_legs = max_legs(target) if cap is None else cap
+    for legs_wanted in range(2, limit_on_legs + 1):
         slip = _attempt(pool, target, legs_wanted)
         if slip and (best is None or (round(slip["odds"], 2), legs_wanted) < (round(best["odds"], 2), len(best["legs"]))):
             best = slip
     return best
 
 
-def build_many(rows, target, limit=MAX_SLIPS):
+def build_many(rows, target, limit=MAX_SLIPS, cap=None):
     """Several different slips for the same target.
 
     One slip can lose while another wins, so a busy day offers more than one
@@ -160,7 +164,7 @@ def build_many(rows, target, limit=MAX_SLIPS):
     pool = eligible(rows)
     out = []
     while len(out) < limit:
-        slip = build(pool, target)
+        slip = build(pool, target, cap=cap)
         if not slip:
             break
         out.append(slip)
@@ -169,11 +173,11 @@ def build_many(rows, target, limit=MAX_SLIPS):
     return out
 
 
-def build_all(rows, targets=TARGETS, limit=MAX_SLIPS):
+def build_all(rows, targets=TARGETS, limit=MAX_SLIPS, cap=None):
     """Every reachable target, with the slips that can be built for it."""
     out = []
     for target in targets:
-        slips = build_many(rows, target, limit=limit)
+        slips = build_many(rows, target, limit=limit, cap=cap)
         if slips:
             out.append({"target": target, "slips": slips})
     return out
@@ -200,3 +204,55 @@ def settled(slip):
         if result == "Lose":
             won = False
     return won
+
+def published_only(row):
+    """The fixture with only its published pick available."""
+    copy = dict(row)
+    copy["markets"] = json.dumps([{
+        "tip": row.get("prediction"),
+        "odds": _number(row.get("odds")),
+        "confidence": _number(row.get("confidence")),
+    }])
+    return copy
+
+
+def review(rows, targets=TARGETS, limit=MAX_SLIPS, cap=None):
+    """How would slips have done yesterday, two ways?
+
+    `published` uses only the pick the site published for each fixture.
+    `market` uses the whole market book, which is what the builder does now.
+
+    `cap` lifts the four-match rule so the published-pick version can reach a
+    target at all: nine 1.09 legs are needed for 2 odds, and the rule forbids
+    that. Returns one row per target and mode.
+    """
+    report = []
+    for target in targets:
+        for mode in ("published", "market"):
+            pool = rows if mode == "market" else [published_only(r) for r in rows]
+            built = build_many(pool, target, limit=limit, cap=cap)
+            wins = losses = pending = 0
+            for slip in built:
+                result = settled(slip)
+                if result is True:
+                    wins += 1
+                elif result is False:
+                    losses += 1
+                else:
+                    pending += 1
+            report.append({
+                "target": float(target), "mode": mode, "built": len(built),
+                "wins": wins, "losses": losses, "pending": pending,
+                "legs": [len(s["legs"]) for s in built],
+            })
+    return report
+
+
+def review_text(report):
+    """The review as a plain table, for the bench."""
+    lines = [f"{'target':>7}  {'pick':<10}{'slips':>6}{'won':>5}{'lost':>5}{'open':>5}  legs"]
+    for row in report:
+        legs = ",".join(str(n) for n in row["legs"]) or "-"
+        lines.append(f"{row['target']:>7.1f}  {row['mode']:<10}{row['built']:>6}"
+                     f"{row['wins']:>5}{row['losses']:>5}{row['pending']:>5}  {legs}")
+    return "\n".join(lines)

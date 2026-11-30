@@ -152,6 +152,44 @@ class TestLegShape(unittest.TestCase):
         self.assertFalse(hasattr(leg, "name"))
 
 
+class TestReview(unittest.TestCase):
+    def test_published_mode_uses_one_option_per_fixture(self):
+        row = book()
+        self.assertEqual(len(slips.options_of(slips.published_only(row))), 1)
+
+    def test_the_review_reports_every_target_in_both_modes(self):
+        report = slips.review(day(20), cap=12)
+        self.assertEqual(len(report), 2 * len(slips.TARGETS))
+        self.assertEqual({r["mode"] for r in report}, {"published", "market"})
+
+    def test_the_review_counts_wins_and_losses(self):
+        # single-pick rows, so every leg is the pick that won 1-0
+        good = [book(name=f"M{i}", rich=False, home_score=1, away_score=0, outcome="Win")
+                for i in range(10)]
+        report = slips.review(good, limit=5, cap=12)
+        wins = sum(r["wins"] for r in report)
+        losses = sum(r["losses"] for r in report)
+        self.assertGreater(wins, 0)
+        self.assertEqual(losses, 0)
+
+    def test_an_open_slip_is_counted_as_open(self):
+        rows = [book(name=f"M{i}", outcome=None) for i in range(10)]
+        report = slips.review(rows, limit=2, cap=12)
+        self.assertTrue(any(r["pending"] for r in report))
+
+    def test_published_picks_need_longer_slips_than_the_market_book(self):
+        rows = day(20)
+        report = {(r["target"], r["mode"]): r for r in slips.review(rows, cap=12)}
+        published = report[(2.0, "published")]["legs"]
+        market = report[(2.0, "market")]["legs"]
+        self.assertTrue(published and market)
+        self.assertGreater(min(published), max(market))
+
+    def test_the_text_table_lists_every_row(self):
+        text = slips.review_text(slips.review(day(10), cap=8))
+        self.assertEqual(len(text.splitlines()), 1 + 2 * len(slips.TARGETS))
+
+
 class TestSettlement(unittest.TestCase):
     def test_a_leg_is_settled_from_the_score_not_the_stored_pick(self):
         """A slip leg can be a different market from the published pick."""

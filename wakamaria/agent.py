@@ -235,6 +235,39 @@ def _run(settings):
 
 
 
+
+def review_slips(day=None):
+    """What would yesterday's slips have done, using published picks vs the
+    whole market book? Run with:
+
+        bench --site <site> execute wakamaria.agent.review_slips
+        bench --site <site> execute wakamaria.agent.review_slips --kwargs '{"day": "2026-11-29"}'
+    """
+    from frappe.utils import add_days, getdate
+    from wakamaria import slips as builder
+
+    wanted = getdate(day) if day else add_days(getdate(), -1)
+    rows = frappe.get_all(
+        "Wakamaria Match",
+        filters={"published": 1},
+        fields=["name", "league", "home_team", "away_team", "kickoff", "prediction",
+                "odds", "confidence", "markets", "result_confirmed", "home_score",
+                "away_score", "outcome"],
+        order_by="kickoff asc", limit_page_length=500)
+    same_day = [r for r in rows if str(r["kickoff"] or "")[:10] == str(wanted)]
+    settled = [r for r in same_day if r.get("result_confirmed")]
+    if not same_day:
+        return f"No published fixtures on {wanted}."
+    if not settled:
+        return (f"{len(same_day)} fixture(s) on {wanted}, none settled yet. "
+                f"Run wakamaria.sync.sync_all first.")
+
+    report = builder.review(same_day, cap=20)
+    return (f"{wanted}: {len(same_day)} fixtures, {len(settled)} settled\n\n"
+            + builder.review_text(report)
+            + "\n\npublished = only the pick the site printed; "
+              "market = the whole book, which is what the builder uses now")
+
 def backfill_markets(days=2):
     """Fill the market book on fixtures published before it existed.
 
