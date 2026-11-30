@@ -204,6 +204,40 @@ class TestReview(unittest.TestCase):
         self.assertEqual(len(text.splitlines()), 1 + 2 * len(slips.TARGETS))
 
 
+class TestSwapReview(unittest.TestCase):
+    def test_the_same_matches_are_kept(self):
+        rows = day(20)
+        original = slips.build_many(rows, 2.0)
+        swapped = slips.swap_review(rows, targets=(2.0,))[0]["slips"]
+        self.assertEqual(len(original), len(swapped))
+        for before, after in zip(original, swapped):
+            self.assertEqual(len(before["legs"]), len(after["legs"]))
+            for leg, entry in zip(before["legs"], after["legs"]):
+                self.assertEqual(entry["fixture"], f"{leg['home_team']} v {leg['away_team']}")
+                self.assertEqual(entry["slip_pick"], leg["prediction"])
+
+    def test_a_swap_records_the_published_pick_and_its_result(self):
+        rows = [book(name=f"M{i}", home_score=1, away_score=0, outcome="Win") for i in range(8)]
+        entry = slips.swap_review(rows, targets=(2.0,))[0]["slips"][0]
+        leg = entry["legs"][0]
+        self.assertEqual(leg["published"], "Under 4.5")
+        self.assertEqual(leg["published_result"], "Win")
+
+    def test_a_slip_wins_only_if_every_published_pick_wins(self):
+        good = [book(name=f"M{i}", home_score=1, away_score=0, outcome="Win") for i in range(8)]
+        self.assertTrue(all(s["won"] for s in slips.swap_review(good, targets=(2.0,))[0]["slips"]))
+
+        mixed = [book(name=f"M{i}", home_score=5 if i == 0 else 1, away_score=0,
+                      outcome="Win" if i else "Lose") for i in range(8)]
+        results = slips.swap_review(mixed, targets=(2.0,))[0]["slips"]
+        self.assertTrue(any(s["won"] is False for s in results))
+
+    def test_the_text_lists_a_line_per_target_and_per_slip(self):
+        text = slips.swap_text(slips.swap_review(day(20), targets=(1.5, 2.0)))
+        self.assertIn("1.5 odds:", text)
+        self.assertIn("2.0 odds:", text)
+
+
 class TestSettlement(unittest.TestCase):
     def test_a_leg_is_settled_from_the_score_not_the_stored_pick(self):
         """A slip leg can be a different market from the published pick."""

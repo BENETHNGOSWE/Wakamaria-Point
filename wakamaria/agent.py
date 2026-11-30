@@ -268,6 +268,30 @@ def review_slips(day=None):
             + "\n\npublished = only the pick the site printed; "
               "market = the whole book, which is what the builder uses now")
 
+
+def review_swap(day=None):
+    """The slips we published, with each leg swapped for the site's own pick.
+
+    bench --site <site> execute wakamaria.agent.review_swap
+    bench --site <site> execute wakamaria.agent.review_swap --kwargs '{"day": "2026-11-29"}'
+    """
+    from frappe.utils import add_days, getdate
+    from wakamaria import slips as builder
+
+    wanted = getdate(day) if day else add_days(getdate(), -1)
+    rows = frappe.get_all(
+        "Wakamaria Match",
+        filters={"published": 1},
+        fields=["name", "league", "home_team", "away_team", "kickoff", "prediction",
+                "odds", "confidence", "markets", "result_confirmed", "home_score",
+                "away_score", "outcome"],
+        order_by="kickoff asc", limit_page_length=500)
+    same_day = [r for r in rows if str(r["kickoff"] or "")[:10] == str(wanted)]
+    if not same_day:
+        return f"No published fixtures on {wanted}."
+    return f"{wanted}: {len(same_day)} fixtures\n\n" + \
+        builder.swap_text(builder.swap_review(same_day))
+
 def backfill_markets(days=2):
     """Fill the market book on fixtures published before it existed.
 

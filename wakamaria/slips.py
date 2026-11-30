@@ -260,3 +260,66 @@ def review_text(report):
         lines.append(f"{row['target']:>7.1f}  {row['mode']:<10}{row['built']:>6}"
                      f"{row['wins']:>5}{row['losses']:>5}{row['pending']:>5}  {legs}")
     return "\n".join(lines)
+
+def swap_review(rows, targets=TARGETS, limit=MAX_SLIPS):
+    """The slips we made, with every leg swapped for the published pick.
+
+    The review above builds different slips; this one keeps the matches that
+    were actually on the site and asks what would have happened if each leg had
+    been the fixture's published prediction instead of the market the slip
+    chose.
+    """
+    from wakamaria.rules import evaluate
+
+    by_name = {row.get("name"): row for row in rows}
+    report = []
+    for target in targets:
+        entries = []
+        for slip in build_many(rows, target, limit=limit):
+            legs = []
+            won = True
+            open_leg = False
+            for leg in slip["legs"]:
+                row = by_name.get(leg["name"], {})
+                pick = row.get("prediction")
+                home, away = row.get("home_score"), row.get("away_score")
+                if row.get("result_confirmed") and home is not None and away is not None:
+                    result = evaluate(pick, home, away)
+                else:
+                    result = None
+                legs.append({
+                    "fixture": f"{leg.get('home_team')} v {leg.get('away_team')}",
+                    "slip_pick": leg["prediction"], "slip_odds": leg["odds"],
+                    "published": pick, "published_odds": row.get("odds"),
+                    "published_result": result,
+                    "score": f"{home}-{away}" if home is not None else "",
+                })
+                if result == "Lose":
+                    won = False
+                elif result not in ("Win", "Lose"):
+                    open_leg = True
+            entries.append({"legs": legs,
+                            "won": None if open_leg else won,
+                            "slip_odds": slip["odds"]})
+        report.append({"target": float(target), "slips": entries})
+    return report
+
+
+def swap_text(report):
+    """A one-line summary per target, then each slip underneath."""
+    lines = []
+    for group in report:
+        slips_ = group["slips"]
+        if not slips_:
+            lines.append(f"{group['target']:>5} odds: no slips")
+            continue
+        won = sum(1 for s in slips_ if s["won"] is True)
+        lines.append(f"{group['target']:>5} odds: {won} of {len(slips_)} would win "
+                     f"with the published pick")
+        for index, slip in enumerate(slips_):
+            mark = "WIN " if slip["won"] else "lose"
+            picks = " | ".join(f"{l['fixture']}: {l['slip_pick']} -> {l['published']} "
+                               f"({l['published_result'] or 'open'} {l['score']})"
+                               for l in slip["legs"])
+            lines.append(f"   slip {index + 1} [{mark}] {picks}")
+    return "\n".join(lines)
