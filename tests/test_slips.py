@@ -185,6 +185,20 @@ class TestReview(unittest.TestCase):
         self.assertTrue(published and market)
         self.assertGreater(min(published), max(market))
 
+    def test_the_market_slips_keep_the_four_match_rule_when_the_cap_is_lifted(self):
+        """The lifted cap is for the published picks only. Applying it to the
+        market book rebuilt slips the site never showed, and reported them as
+        losses the site never had."""
+        report = {(r["target"], r["mode"]): r for r in slips.review(day(30), cap=20)}
+        for target in (1.5, 2.0, 3.0):
+            legs = report[(target, "market")]["legs"]
+            self.assertTrue(legs, f"no market slips at {target}")
+            self.assertLessEqual(max(legs), 4, f"market slip at {target} had {legs} legs")
+
+    def test_published_slips_may_exceed_four_legs(self):
+        report = {(r["target"], r["mode"]): r for r in slips.review(day(30), cap=20)}
+        self.assertGreater(max(report[(3.0, "published")]["legs"]), 4)
+
     def test_the_text_table_lists_every_row(self):
         text = slips.review_text(slips.review(day(10), cap=8))
         self.assertEqual(len(text.splitlines()), 1 + 2 * len(slips.TARGETS))

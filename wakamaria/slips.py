@@ -230,7 +230,11 @@ def review(rows, targets=TARGETS, limit=MAX_SLIPS, cap=None):
     for target in targets:
         for mode in ("published", "market"):
             pool = rows if mode == "market" else [published_only(r) for r in rows]
-            built = build_many(pool, target, limit=limit, cap=cap)
+            # The lifted cap exists only so the published-pick version can reach
+            # a target at all. The market version must keep the real four-match
+            # rule, or the review rebuilds slips the site never showed.
+            built = build_many(pool, target, limit=limit,
+                               cap=cap if mode == "published" else None)
             wins = losses = pending = 0
             for slip in built:
                 result = settled(slip)
