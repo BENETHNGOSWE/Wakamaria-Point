@@ -223,7 +223,7 @@
       let body;
       if(chosen===RISK_KEY){
         body=risky.length
-          ? `<div class="risk-note">High risk: two or three matches on long prices. These are meant to lose more often than they win.</div>`+risky.map((slip,i)=>riskCard(slip,i,risky.length)).join('')
+          ? risky.map((slip,i)=>riskCard(slip,i,risky.length)).join('')
           : '<div class="empty" style="margin-top:12px">No high-risk slip this day.</div>';
       } else {
         body=group?group.slips.map((slip,i)=>slipCard(slip,i,group.slips.length)).join('')

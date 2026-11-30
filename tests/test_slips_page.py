@@ -57,7 +57,8 @@ class TestSlipsView(unittest.TestCase):
     def test_the_high_risk_block_is_a_separate_choice(self):
         self.assertIn("High risk", self.js)
         self.assertIn("RISK_KEY", self.js)
-        self.assertIn("risk-note", self.js)
+        # The owner asked for the explanatory line to be removed from the page.
+        self.assertNotIn("meant to lose more often", self.js)
 
     def test_the_three_days_are_present(self):
         for day in ("Yesterday", "Today", "Tomorrow"):
