@@ -36,9 +36,14 @@ def match_details(name):
 
 @frappe.whitelist(allow_guest=True)
 def slips(day=None):
-    """Slips for a date, built from that day's market books.
+    """Slips for a date.
 
     `day` is an ISO date; omit it for today in the site's timezone.
+
+    Two blocks come back:
+      groups - Grace-only slips for 1.5, 2, 3 and 4 odds, from the published
+               Grace pick on each fixture
+      risky  - the high-risk block: two or three matches, over four odds
     """
     from frappe.utils import getdate
     from wakamaria import slips as builder
@@ -50,29 +55,45 @@ def slips(day=None):
         filters={"published": 1, "league": ["in", list(enabled) or [""]]},
         fields=["name", "league", "home_team", "away_team", "kickoff", "prediction",
                 "odds", "confidence", "markets", "result_confirmed", "home_score",
-                "away_score", "outcome", "provider_status"],
+                "away_score", "outcome", "provider_status",
+                "grace_prediction", "grace_odds", "grace_confidence"],
         order_by="kickoff asc", limit_page_length=500)
 
     same_day = [r for r in rows if str(r.kickoff or "")[:10] == str(wanted)]
+
+    def legs_of(slip):
+        return [{
+            "name": leg["name"], "league": leg["league"],
+            "home_team": leg["home_team"], "away_team": leg["away_team"],
+            "kickoff": leg["kickoff"], "prediction": leg["prediction"],
+            "odds": leg["odds"], "outcome": builder.outcome_of(leg),
+            "result_confirmed": leg.get("result_confirmed"),
+            "home_score": leg.get("home_score"),
+            "away_score": leg.get("away_score"),
+        } for leg in slip["legs"]]
+
     groups = []
-    for group in builder.build_all(same_day):
-        slips_out = []
+    for group in builder.build_grace_all(same_day):
+        groups.append({"target": group["target"], "slips": [{
+            "target": slip["target"], "odds": slip["odds"],
+            "won": builder.settled(slip), "legs": legs_of(slip),
+        } for slip in group["slips"]]})
+
+    risky = []
+    for group in builder.build_risky_all(same_day):
         for slip in group["slips"]:
-            slips_out.append({
-                "target": slip["target"],
-                "odds": slip["odds"],
-                "won": builder.settled(slip),
-                # Legs are plain dicts once the builder has rewritten them, so
-                # read them by key: attribute access only works on Frappe rows.
-                "legs": [{
-                    "name": leg["name"], "league": leg["league"],
-                    "home_team": leg["home_team"], "away_team": leg["away_team"],
-                    "kickoff": leg["kickoff"], "prediction": leg["prediction"],
-                    "odds": leg["odds"], "outcome": builder.outcome_of(leg),
-                    "result_confirmed": leg.get("result_confirmed"),
-                    "home_score": leg.get("home_score"),
-                    "away_score": leg.get("away_score"),
-                } for leg in slip["legs"]],
-            })
-        groups.append({"target": group["target"], "slips": slips_out})
-    return {"date": str(wanted), "matches": len(same_day), "groups": groups}
+            risky.append({"target": slip["target"], "odds": slip["odds"],
+                          "won": builder.settled(slip), "legs": legs_of(slip)})
+    risky.sort(key=lambda slip: slip["odds"])
+    # One slip per price: two identical totals are the same bet twice.
+    seen, unique = set(), []
+    for slip in risky:
+        key = slip["odds"]
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(slip)
+    risky = unique
+
+    return {"date": str(wanted), "matches": len(same_day),
+            "groups": groups, "risky": risky}

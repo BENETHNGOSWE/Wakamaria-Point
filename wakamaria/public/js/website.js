@@ -174,7 +174,8 @@
   document.getElementById('search').addEventListener('input',e=>{search=e.target.value;render()});document.querySelectorAll('[data-rule]').forEach(b=>b.addEventListener('click',()=>{selectedRule=b.dataset.rule;document.querySelectorAll('[data-rule]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render();}));document.getElementById('predictions-link').addEventListener('click',()=>{setView('predictions');setStatus('all')});document.getElementById('results-link').addEventListener('click',()=>{setView('predictions');setStatus('finished')});document.getElementById('slips-link').addEventListener('click',e=>{e.preventDefault();setView('slips')});document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.getElementById('modal').classList.remove('open');toggleCalendar(false)}});
 
   // ---- Slips: a view inside this page, built from the same fixtures ----
-  const SLIP_TARGETS=[1.5,2,3,4,5,10];
+  const SLIP_TARGETS=[1.5,2,3,4];
+  const RISK_KEY='risk';
   const SLIP_LETTERS='ABCDEFGH';
   const isoLocal=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const slipDays=[1,0,-1].map(offset=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-offset);
@@ -197,24 +198,37 @@
     const result=slip.won===true?'<span class="outcome correct">✓ Win</span>':slip.won===false?'<span class="outcome incorrect">✕ Lose</span>':'<span class="outcome pending">◷ Pending</span>';
     return `<div class="slip-card"><div class="slip-card-head"><span class="slip-name">${name}</span><span class="slip-count">${slip.legs.length} ${slip.legs.length===1?'match':'matches'}</span></div>${slip.legs.map(slipLeg).join('')}<div class="slip-foot"><span>Total odds <b>${fmtOdds(slip.odds)}</b></span>${result}</div></div>`;
   }
+  function riskCard(slip,index,total){
+    const name=total>1?`High risk ${SLIP_LETTERS[index]||index+1}`:'High risk';
+    const result=slip.won===true?'<span class="outcome correct">✓ Win</span>':slip.won===false?'<span class="outcome incorrect">✕ Lose</span>':'<span class="outcome pending">◷ Pending</span>';
+    return `<div class="slip-card risk"><div class="slip-card-head"><span class="slip-name">${name}</span><span class="slip-count">${slip.legs.length} ${slip.legs.length===1?'match':'matches'}</span></div>${slip.legs.map(slipLeg).join('')}<div class="slip-foot"><span>Total odds <b>${fmtOdds(slip.odds)}</b></span>${result}</div></div>`;
+  }
   function renderSlips(){
     const host=document.getElementById('slips-view');
     if(!host)return;
     if(!slipReady){host.innerHTML='<div class="empty">Loading slips…</div>';return;}
     host.innerHTML=slipDays.map(day=>{
-      const data=slipCache[day.date]||{groups:[]};
+      const data=slipCache[day.date]||{groups:[],risky:[]};
       const groups=data.groups||[];
+      const risky=data.risky||[];
       const chosen=slipOpen[day.date]??null;
       const group=chosen==null?null:groups.find(g=>g.target===chosen);
       const chips=SLIP_TARGETS.map(t=>{
         const off=!groups.some(g=>g.target===t);
         return `<button class="slip-chip${chosen===t?' on':''}" data-slip-day="${day.date}" data-slip-target="${t}"${off?' disabled':''}>${SLIP_TARGETS.indexOf(t)===0?'1.5':t} odds</button>`;
-      }).join('');
+      }).join('')+`<button class="slip-chip risk${chosen===RISK_KEY?' on':''}" data-slip-day="${day.date}" data-slip-target="${RISK_KEY}"${risky.length?'':' disabled'}>High risk 5+</button>`;
       const empty = data.failed
         ? 'Could not load slips for this day. Check the site log.'
         : groups.length ? 'Pick the odds you want above.' : 'No published predictions for this day yet.';
-      const body=group?group.slips.map((slip,i)=>slipCard(slip,i,group.slips.length)).join('')
-        :`<div class="empty" style="margin-top:12px">${empty}</div>`;
+      let body;
+      if(chosen===RISK_KEY){
+        body=risky.length
+          ? `<div class="risk-note">High risk: two or three matches on long prices. These are meant to lose more often than they win.</div>`+risky.map((slip,i)=>riskCard(slip,i,risky.length)).join('')
+          : '<div class="empty" style="margin-top:12px">No high-risk slip this day.</div>';
+      } else {
+        body=group?group.slips.map((slip,i)=>slipCard(slip,i,group.slips.length)).join('')
+          :`<div class="empty" style="margin-top:12px">${empty}</div>`;
+      }
       return `<section class="slip-day"><div class="slip-day-head"><span class="slip-day-title">${day.title}</span><span class="slip-day-date">${day.date}</span><span class="slip-day-n">${data.matches||0} matches</span></div><div class="slip-chips">${chips}</div>${body}</section>`;
     }).join('');
   }
@@ -232,14 +246,15 @@
     
     document.getElementById('section-title').textContent=slips?'Football slip':'Football predictions';
     document.getElementById('section-desc').textContent=slips
-      ?'Pick the odds you want. Any league, any market — one slip or several, so a single loss does not take them all.'
+      ?'Built from our own published picks. 1.5 to 4 odds from the Grace Rule; the high-risk block is two or three matches on long prices.'
       :'Explore matches and see how predictions played out.';
     if(slips){renderSlips();ensureSlips();}
   }
   document.getElementById('slips-view').addEventListener('click',e=>{
     const chip=e.target.closest('[data-slip-target]');
     if(!chip||chip.disabled)return;
-    const date=chip.dataset.slipDay,target=Number(chip.dataset.slipTarget);
+    const date=chip.dataset.slipDay,raw=chip.dataset.slipTarget;
+    const target=raw===RISK_KEY?RISK_KEY:Number(raw);
     slipOpen[date]=slipOpen[date]===target?null:target;
     renderSlips();
   });

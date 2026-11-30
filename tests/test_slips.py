@@ -267,3 +267,76 @@ class TestSettlement(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGraceSlips(unittest.TestCase):
+    def rows(self):
+        out = []
+        for i in range(8):
+            row = book(name=f"G{i}", home_score=1, away_score=0, outcome="Win")
+            row["grace_prediction"] = "1X"
+            row["grace_odds"] = 1.30
+            row["grace_confidence"] = 0.82
+            out.append(row)
+        return out
+
+    def test_a_grace_leg_is_the_published_grace_pick(self):
+        group = slips.build_grace_all(self.rows(), targets=(2.0,))[0]
+        for slip in group["slips"]:
+            for leg in slip["legs"]:
+                self.assertEqual(leg["prediction"], "1X")
+                self.assertEqual(leg["odds"], 1.30)
+
+    def test_grace_legs_are_chained_until_the_target_is_met(self):
+        group = slips.build_grace_all(self.rows(), targets=(2.0,))[0]
+        first = group["slips"][0]
+        # 1.30 x 1.30 = 1.69 is short of 2, so a third leg is needed.
+        self.assertEqual(len(first["legs"]), 3)
+        self.assertGreaterEqual(first["odds"], 2.0)
+
+    def test_a_fixture_without_a_grace_pick_is_not_used(self):
+        rows = self.rows()
+        rows[0]["grace_prediction"] = None
+        for group in slips.build_grace_all(rows, targets=(1.5,)):
+            for slip in group["slips"]:
+                self.assertNotIn("G0", [leg["name"] for leg in slip["legs"]])
+
+
+class TestHighRiskSlips(unittest.TestCase):
+    def rows(self):
+        out = []
+        for i in range(8):
+            out.append({
+                "name": f"R{i}", "league": "E0", "home_team": f"H{i}", "away_team": f"A{i}",
+                "kickoff": "2026-11-29 15:00:00", "prediction": "Under 4.5", "odds": 1.12,
+                "confidence": 0.87, "result_confirmed": 1, "home_score": 1, "away_score": 0,
+                "outcome": "Win",
+                "markets": json.dumps([
+                    {"tip": "Under 4.5", "odds": 1.12, "confidence": 0.87},
+                    {"tip": "Away Over 1.5", "odds": 3.41, "confidence": 0.31},
+                    {"tip": "BTTS No", "odds": 3.07, "confidence": 0.33},
+                ]),
+            })
+        return out
+
+    def test_risk_legs_are_long_prices_only(self):
+        group = slips.build_risky_all(self.rows(), targets=(5.0,))[0]
+        for slip in group["slips"]:
+            for leg in slip["legs"]:
+                self.assertGreaterEqual(leg["odds"], slips.RISK_MIN_PRICE)
+
+    def test_a_risk_slip_is_two_or_three_matches_over_four_odds(self):
+        for group in slips.build_risky_all(self.rows()):
+            for slip in group["slips"]:
+                self.assertIn(len(slip["legs"]), (2, 3))
+                self.assertGreater(slip["odds"], 4.0)
+
+    def test_a_safe_leg_never_reaches_the_risk_block(self):
+        rows = self.rows()
+        for row in rows:
+            row["markets"] = json.dumps([{"tip": "Under 4.5", "odds": 1.12, "confidence": 0.87}])
+        self.assertEqual(slips.build_risky_all(rows), [])
+
+    def test_five_and_ten_are_no_longer_slip_targets(self):
+        self.assertNotIn(5.0, slips.TARGETS)
+        self.assertNotIn(10.0, slips.TARGETS)

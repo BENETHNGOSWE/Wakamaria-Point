@@ -20,7 +20,23 @@ here changes what the site publishes.
 import json
 import math
 
-TARGETS = (1.5, 2.0, 3.0, 4.0, 5.0, 10.0)
+# The targets the site offers. 5 and 10 were removed at the owner's request:
+# they cannot be honest in a short slip, and a slip that loses five times in ten
+# is not more useful because it says 10 on the button.
+TARGETS = (1.5, 2.0, 3.0, 4.0)
+
+# Slips are the published Grace pick and nothing else. Grace already takes the
+# best price among the options it rates at 80% or better, so its legs are longer
+# than Ben's and fewer of them are needed for the same target.
+GRACE_MAX_LEGS = 6
+
+# The high-risk block: two or three matches, over 4 odds. These legs are the
+# longest prices the model still rates at 30%, which is a deliberately less
+# certain option than Grace would ever publish.
+RISK_TARGETS = (5.0, 7.0, 9.0, 20.0)
+RISK_FLOOR = 0.30
+RISK_MIN_PRICE = 1.80
+RISK_MAX_LEGS = 3
 MAX_SLIPS = 5
 
 # Legs allowed per target. 1-3 odds: four matches, the owner's rule.
@@ -323,3 +339,51 @@ def swap_text(report):
                                for l in slip["legs"])
             lines.append(f"   slip {index + 1} [{mark}] {picks}")
     return "\n".join(lines)
+
+
+def grace_rows(rows):
+    """Each fixture with only its Grace pick available.
+
+    A Grace slip must be built from what the site actually published on the
+    Grace view, because a slip that quietly uses a different market is a
+    different opinion from the one on the page.
+    """
+    out = []
+    for row in rows or []:
+        pick = row.get("grace_prediction")
+        price = _number(row.get("grace_odds"))
+        if not pick or price <= 1.0:
+            continue
+        copy = dict(row)
+        copy["prediction"] = pick
+        copy["odds"] = price
+        copy["confidence"] = _number(row.get("grace_confidence"))
+        copy["markets"] = json.dumps([{
+            "tip": pick, "odds": price, "confidence": copy["confidence"]}])
+        out.append(copy)
+    return out
+
+
+def build_grace_all(rows, targets=TARGETS, limit=MAX_SLIPS, cap=GRACE_MAX_LEGS):
+    """Grace-only slips for every target."""
+    return build_all(grace_rows(rows), targets=targets, limit=limit, cap=cap)
+
+
+def risky_rows(rows):
+    """Fixtures with only their long-priced options available."""
+    out = []
+    for row in rows or []:
+        options = [option for option in options_of(row)
+                   if option["confidence"] >= RISK_FLOOR
+                   and option["odds"] >= RISK_MIN_PRICE]
+        if not options:
+            continue
+        copy = dict(row)
+        copy["markets"] = json.dumps(options)
+        out.append(copy)
+    return out
+
+
+def build_risky_all(rows, targets=RISK_TARGETS, limit=1, cap=RISK_MAX_LEGS):
+    """The high-risk slips: few matches, long prices, over four odds."""
+    return build_all(risky_rows(rows), targets=targets, limit=limit, cap=cap)

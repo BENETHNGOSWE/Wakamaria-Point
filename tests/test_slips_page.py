@@ -47,8 +47,17 @@ class TestSlipsView(unittest.TestCase):
         self.assertNotIn("slips-mode", self.page)
         self.assertNotIn("slips-mode", self.js)
 
-    def test_all_six_targets_are_offered(self):
-        self.assertIn("SLIP_TARGETS=[1.5,2,3,4,5,10]", self.js)
+    def test_the_grace_targets_are_offered_and_five_and_ten_are_gone(self):
+        """The owner removed 5 and 10: a short slip cannot reach them honestly."""
+        self.assertIn("SLIP_TARGETS=[1.5,2,3,4]", self.js)
+        self.assertNotIn("SLIP_TARGETS=[1.5,2,3,4,5,10]", self.js)
+        from wakamaria import slips
+        self.assertEqual(slips.TARGETS, (1.5, 2.0, 3.0, 4.0))
+
+    def test_the_high_risk_block_is_a_separate_choice(self):
+        self.assertIn("High risk", self.js)
+        self.assertIn("RISK_KEY", self.js)
+        self.assertIn("risk-note", self.js)
 
     def test_the_three_days_are_present(self):
         for day in ("Yesterday", "Today", "Tomorrow"):

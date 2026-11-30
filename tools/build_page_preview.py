@@ -36,16 +36,31 @@ def slip_payload(day, count, seed, wons):
         rows.append({"name": f"M{seed}{i}", "league": lg, "home_team": h, "away_team": a,
                      "kickoff": f"{day} {14 + i % 9:02d}:30:00", "prediction": pred,
                      "odds": round(od + rnd.uniform(-.02, .02), 2), "confidence": round(0.82 + rnd.random()*.1, 3),
+                     "grace_prediction": rnd.choice(["Under 4.5","1X","X2","Over 1.5","Home Over 1.5"]),
+                     "grace_odds": round(1.22 + rnd.random()*.22, 2),
+                     "grace_confidence": round(.8 + rnd.random()*.15, 3),
                      "markets": market_book(rnd)})
     groups, k = [], 0
-    for g in slips.build_all(rows):
+    for g in slips.build_grace_all(rows):
         out = []
         for s in g["slips"]:
             w = wons[k % len(wons)]; k += 1
             out.append({"target": s["target"], "odds": s["odds"], "won": w,
                         "legs": [{x: l.get(x) for x in ("name","league","home_team","away_team","kickoff","prediction","odds")} for l in s["legs"]]})
         groups.append({"target": g["target"], "slips": out})
-    return {"date": day, "matches": count, "groups": groups}
+    risky, k = [], 0
+    for g in slips.build_risky_all(rows):
+        for s in g["slips"]:
+            w = wons[k % len(wons)]; k += 1
+            risky.append({"target": s["target"], "odds": s["odds"], "won": w,
+                          "legs": [{x: l.get(x) for x in ("name","league","home_team","away_team","kickoff","prediction","odds")} for l in s["legs"]]})
+    seen, unique = set(), []
+    for s in risky:                      # one slip per price, as the api does
+        if s["odds"] in seen:
+            continue
+        seen.add(s["odds"])
+        unique.append(s)
+    return {"date": day, "matches": count, "groups": groups, "risky": unique}
 
 def matches(count, seed, finished=False):
     rnd = random.Random(seed); out = []
@@ -62,7 +77,9 @@ def matches(count, seed, finished=False):
             "outcome": ("Win" if i % 5 else "Lose") if fin else "Pending",
             "provider_status": "Finished" if fin else "Timed",
             "grace_prediction": rnd.choice(["Under 4.5","1X","X2","Over 1.5"]),
-            "grace_odds": round(1.03 + rnd.random()*.12, 2),
+            # Grace takes the best price among the options it rates at 80%+,
+            # so its legs sit longer than Ben's.
+            "grace_odds": round(1.22 + rnd.random()*.22, 2),
             "grace_confidence": round(.8 + rnd.random()*.15, 3),
             "grace_outcome": ("Win" if i % 6 else "Lose") if fin else "Pending",
             "markets": market_book(rnd)})
