@@ -35,6 +35,35 @@ def match_details(name):
 
 
 @frappe.whitelist(allow_guest=True)
+def _recent_form(rows, before, matches=6):
+    """Each team's last few finished matches, newest first.
+
+    Read straight from the site's own results, so a high-risk leg can be judged
+    against what the teams actually do.
+    """
+    teams = sorted({row.home_team for row in rows} | {row.away_team for row in rows})
+    if not teams:
+        return {}
+    history = frappe.get_all(
+        "Wakamaria Match",
+        filters={"result_confirmed": 1, "kickoff": ["<", str(before)], "provider_status": "Finished"},
+        fields=["home_team", "away_team", "home_score", "away_score"],
+        order_by="kickoff desc", limit_page_length=3000)
+    form = {}
+    for match in history:
+        home, away = match.home_team, match.away_team
+        hs, as_ = match.get("home_score"), match.get("away_score")
+        if hs is None or as_ is None:
+            continue
+        for team, gf, ga in ((home, hs, as_), (away, as_, hs)):
+            if team not in teams:
+                continue
+            bucket = form.setdefault(team, [])
+            if len(bucket) < matches:
+                bucket.append({"gf": int(gf), "ga": int(ga)})
+    return form
+
+
 def slips(day=None):
     """Slips for a date.
 
@@ -80,7 +109,7 @@ def slips(day=None):
         } for slip in group["slips"]]})
 
     risky = []
-    for group in builder.build_risky_all(same_day):
+    for group in builder.build_risky_all(same_day, form=_recent_form(same_day, wanted)):
         for slip in group["slips"]:
             risky.append({"target": slip["target"], "odds": slip["odds"],
                           "won": builder.settled(slip), "legs": legs_of(slip)})

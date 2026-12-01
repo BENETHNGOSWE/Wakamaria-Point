@@ -34,8 +34,9 @@ GRACE_MAX_LEGS = 6
 # longest prices the model still rates at 30%, which is a deliberately less
 # certain option than Grace would ever publish.
 RISK_TARGETS = (5.0, 7.0, 9.0, 20.0)
-RISK_FLOOR = 0.30
+RISK_FLOOR = 0.40
 RISK_MIN_PRICE = 1.80
+RISK_MAX_PRICE = 3.20
 RISK_MAX_LEGS = 3
 MAX_SLIPS = 5
 
@@ -369,13 +370,67 @@ def build_grace_all(rows, targets=TARGETS, limit=MAX_SLIPS, cap=GRACE_MAX_LEGS):
     return build_all(grace_rows(rows), targets=targets, limit=limit, cap=cap)
 
 
+def _hits(history, test):
+    return sum(1 for match in (history or []) if test(match))
+
+
+def form_allows(tip, row):
+    """Does the fixture's own record support this market?
+
+    A long price is usually long because the thing is unlikely. Ranking purely
+    by price produced legs nobody believes -- `Away Over 1.5` on a side that
+    never scores twice, `BTTS No` on a match where one team scores every week.
+    This is the reality check the price cannot give.
+
+    Unknown history counts as a no: an unguarded long leg is the failure this
+    function exists to prevent.
+    """
+    home = row.get("_home_form") or []
+    away = row.get("_away_form") or []
+    if not home or not away:
+        return tip in ("Under 4.5",)     # the one market that needs no record
+
+    scored_two = lambda m: m["gf"] >= 2
+    scored_one = lambda m: m["gf"] >= 1
+    blanked = lambda m: m["gf"] == 0
+    total = lambda m: m["gf"] + m["ga"]
+
+    if tip == "Home Over 1.5":
+        return _hits(home, scored_two) >= 3
+    if tip == "Away Over 1.5":
+        return _hits(away, scored_two) >= 3
+    if tip == "BTTS Yes":
+        return _hits(home, scored_one) >= 4 and _hits(away, scored_one) >= 4
+    if tip == "BTTS No":
+        # A No bet wins if either side fails to score, so it rests on one team
+        # blanking. When the other team scores in every game there is only that
+        # single route left and the leg is thinner than its price suggests --
+        # the Barcelona case.
+        if _hits(away, blanked) >= 3 and _hits(home, scored_one) < 6:
+            return True
+        if _hits(home, blanked) >= 3 and _hits(away, scored_one) < 6:
+            return True
+        return False
+    if tip in ("Under 2.5", "Under 3.5"):
+        return _hits(home, lambda m: total(m) <= 3) >= 4 and \
+               _hits(away, lambda m: total(m) <= 3) >= 4
+    if tip == "Over 1.5":
+        return _hits(home, lambda m: total(m) >= 2) >= 4 and \
+               _hits(away, lambda m: total(m) >= 2) >= 4
+    if tip in ("Over 2.5", "Over 3.5"):
+        return _hits(home, lambda m: total(m) >= 3) >= 3 and \
+               _hits(away, lambda m: total(m) >= 3) >= 3
+    return True
+
+
 def risky_rows(rows):
-    """Fixtures with only their long-priced options available."""
+    """Fixtures with only their long-priced, believable options available."""
     out = []
     for row in rows or []:
         options = [option for option in options_of(row)
                    if option["confidence"] >= RISK_FLOOR
-                   and option["odds"] >= RISK_MIN_PRICE]
+                   and RISK_MIN_PRICE <= option["odds"] <= RISK_MAX_PRICE
+                   and form_allows(option["tip"], row)]
         if not options:
             continue
         copy = dict(row)
@@ -384,6 +439,18 @@ def risky_rows(rows):
     return out
 
 
-def build_risky_all(rows, targets=RISK_TARGETS, limit=1, cap=RISK_MAX_LEGS):
-    """The high-risk slips: few matches, long prices, over four odds."""
-    return build_all(risky_rows(rows), targets=targets, limit=limit, cap=cap)
+def build_risky_all(rows, targets=RISK_TARGETS, limit=1, cap=RISK_MAX_LEGS, form=None):
+    """The high-risk slips: few matches, long prices, over four odds.
+
+    `form` maps a team name to its recent matches as {"gf", "ga"} dicts. A leg
+    whose fixture record does not support it is never used, however long its
+    price.
+    """
+    form = form or {}
+    prepared = []
+    for row in rows or []:
+        copy = dict(row)
+        copy["_home_form"] = form.get(row.get("home_team"))
+        copy["_away_form"] = form.get(row.get("away_team"))
+        prepared.append(copy)
+    return build_all(risky_rows(prepared), targets=targets, limit=limit, cap=cap)
