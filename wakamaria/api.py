@@ -108,11 +108,8 @@ def slips(day=None):
             "won": builder.settled(slip), "legs": legs_of(slip),
         } for slip in group["slips"]]})
 
-    risky = []
-    for group in builder.build_risky_all(same_day, form=_recent_form(same_day, wanted)):
-        for slip in group["slips"]:
-            risky.append({"target": slip["target"], "odds": slip["odds"],
-                          "won": builder.settled(slip), "legs": legs_of(slip)})
+    risky = [{"odds": slip["odds"], "won": builder.settled(slip), "legs": legs_of(slip)}
+             for slip in builder.build_risky(same_day, form=_recent_form(same_day, wanted))]
     risky.sort(key=lambda slip: slip["odds"])
     # One slip per price: two identical totals are the same bet twice.
     seen, unique = set(), []

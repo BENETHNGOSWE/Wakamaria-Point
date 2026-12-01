@@ -53,11 +53,10 @@ def slip_payload(day, count, seed, wons):
         form[row["home_team"]] = [{"gf": rnd.choice([0, 2, 3]), "ga": rnd.choice([0, 1, 2])} for _ in range(6)]
         form[row["away_team"]] = [{"gf": rnd.choice([0, 2, 3]), "ga": rnd.choice([0, 1, 2])} for _ in range(6)]
     risky, k = [], 0
-    for g in slips.build_risky_all(rows, form=form):
-        for s in g["slips"]:
-            w = wons[k % len(wons)]; k += 1
-            risky.append({"target": s["target"], "odds": s["odds"], "won": w,
-                          "legs": [{x: l.get(x) for x in ("name","league","home_team","away_team","kickoff","prediction","odds")} for l in s["legs"]]})
+    for s in slips.build_risky(rows, form=form):
+        w = wons[k % len(wons)]; k += 1
+        risky.append({"odds": s["odds"], "won": w,
+                      "legs": [{x: l.get(x) for x in ("name","league","home_team","away_team","kickoff","prediction","odds")} for l in s["legs"]]})
     seen, unique = set(), []
     for s in risky:                      # one slip per price, as the api does
         if s["odds"] in seen:

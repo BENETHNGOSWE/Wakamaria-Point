@@ -319,7 +319,7 @@ class TestHighRiskSlips(unittest.TestCase):
             })
         return out
 
-    def form(self, rows, home_two_in=6, away_two_in=0):
+    def form(self, rows, home_two_in=6, away_two_in=3):
         out = {}
         for row in rows:
             out[row["home_team"]] = [{"gf": 2 if i < home_two_in else 0, "ga": 1} for i in range(6)]
@@ -328,35 +328,41 @@ class TestHighRiskSlips(unittest.TestCase):
 
     def test_risk_legs_are_long_prices_only(self):
         rows = self.rows()
-        for group in slips.build_risky_all(rows, targets=(5.0,), form=self.form(rows)):
-            for slip in group["slips"]:
-                for leg in slip["legs"]:
+        for slip in slips.build_risky(rows, form=self.form(rows)):
+            for leg in slip["legs"]:
                     self.assertGreaterEqual(leg["odds"], slips.RISK_MIN_PRICE)
                     self.assertLessEqual(leg["odds"], slips.RISK_MAX_PRICE)
 
-    def test_a_risk_slip_is_two_or_three_matches_over_four_odds(self):
+    def test_a_risk_slip_is_two_or_three_matches_between_five_and_twenty_five(self):
+        """The owner: not 5, 7, 9, 20 as targets -- any total from 5 to 25."""
         rows = self.rows()
-        for group in slips.build_risky_all(rows, form=self.form(rows)):
-            for slip in group["slips"]:
-                self.assertIn(len(slip["legs"]), (2, 3))
-                self.assertGreater(slip["odds"], 4.0)
+        built = slips.build_risky(rows, form=self.form(rows))
+        self.assertTrue(built)
+        for slip in built:
+            self.assertIn(len(slip["legs"]), (2, 3))
+            self.assertGreaterEqual(slip["odds"], slips.RISK_MIN_ODDS)
+            self.assertLessEqual(slip["odds"], slips.RISK_MAX_ODDS)
+
+    def test_the_slips_spread_across_the_range_instead_of_repeating_one_shape(self):
+        rows = self.rows()
+        built = slips.build_risky(rows, form=self.form(rows))
+        self.assertGreater(len({slip["odds"] for slip in built}), 1)
 
     def test_a_safe_leg_never_reaches_the_risk_block(self):
         rows = self.rows()
         for row in rows:
             row["markets"] = json.dumps([{"tip": "Under 4.5", "odds": 1.12, "confidence": 0.87}])
-        self.assertEqual(slips.build_risky_all(rows, form=self.form(rows)), [])
+        self.assertEqual(slips.build_risky(rows, form=self.form(rows)), [])
 
     def test_a_side_that_never_scores_twice_is_never_used_for_away_over_one_five(self):
         """The Leeds leg: Away Over 1.5 on a team that has not scored twice."""
         rows = self.rows()
-        form = self.form(rows)
+        form = self.form(rows, away_two_in=0)
         row = dict(rows[0], _home_form=form[rows[0]["home_team"]],
                    _away_form=form[rows[0]["away_team"]])
         self.assertFalse(slips.form_allows("Away Over 1.5", row))
-        for group in slips.build_risky_all(rows, form=form):
-            for slip in group["slips"]:
-                self.assertNotIn("Away Over 1.5", [leg["prediction"] for leg in slip["legs"]])
+        for slip in slips.build_risky(rows, form=form):
+            self.assertNotIn("Away Over 1.5", [leg["prediction"] for leg in slip["legs"]])
 
     def test_btts_no_is_refused_when_one_side_scores_every_week(self):
         """The Barcelona leg: BTTS No against a team that always scores."""
@@ -373,7 +379,7 @@ class TestHighRiskSlips(unittest.TestCase):
         rows = self.rows()
         for row in rows:
             row["markets"] = json.dumps([{"tip": "Away Over 1.5", "odds": 3.05, "confidence": 0.33}])
-        self.assertEqual(slips.build_risky_all(rows, form=self.form(rows)), [])
+        self.assertEqual(slips.build_risky(rows, form=self.form(rows)), [])
 
     def test_five_and_ten_are_no_longer_slip_targets(self):
         self.assertNotIn(5.0, slips.TARGETS)

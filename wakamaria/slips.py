@@ -33,7 +33,10 @@ GRACE_MAX_LEGS = 6
 # The high-risk block: two or three matches, over 4 odds. These legs are the
 # longest prices the model still rates at 30%, which is a deliberately less
 # certain option than Grace would ever publish.
-RISK_TARGETS = (5.0, 7.0, 9.0, 20.0)
+# High-risk slips are not aimed at 5, 7, 9 or 20: any total between these two
+# is in range, whatever the matches give.
+RISK_MIN_ODDS = 5.0
+RISK_MAX_ODDS = 25.0
 RISK_FLOOR = 0.40
 RISK_MIN_PRICE = 1.80
 RISK_MAX_PRICE = 3.20
@@ -439,12 +442,12 @@ def risky_rows(rows):
     return out
 
 
-def build_risky_all(rows, targets=RISK_TARGETS, limit=1, cap=RISK_MAX_LEGS, form=None):
-    """The high-risk slips: few matches, long prices, over four odds.
+def build_risky(rows, lo=RISK_MIN_ODDS, hi=RISK_MAX_ODDS, limit=3, form=None):
+    """High-risk slips: two or three believable matches, total between lo and hi.
 
-    `form` maps a team name to its recent matches as {"gf", "ga"} dicts. A leg
-    whose fixture record does not support it is never used, however long its
-    price.
+    There is no ladder of targets here. The slip is in range or it is not, and
+    the ones offered are spread across the range so they are not all the same
+    bet at a different price.
     """
     form = form or {}
     prepared = []
@@ -453,4 +456,22 @@ def build_risky_all(rows, targets=RISK_TARGETS, limit=1, cap=RISK_MAX_LEGS, form
         copy["_home_form"] = form.get(row.get("home_team"))
         copy["_away_form"] = form.get(row.get("away_team"))
         prepared.append(copy)
-    return build_all(risky_rows(prepared), targets=targets, limit=limit, cap=cap)
+
+    pool = risky_rows(prepared)
+    if not pool:
+        return []
+
+    middle = (lo * hi) ** 0.5
+    out, used = [], set()
+    for legs_wanted in (2, 3, 2, 3):
+        if len(out) >= limit:
+            break
+        for target in (lo, middle, hi):
+            available = [row for row in pool if row.get("name") not in used]
+            attempt = _attempt(available, target, legs_wanted)
+            if not attempt or not (lo <= attempt["odds"] <= hi):
+                continue
+            out.append(attempt)
+            used |= {leg["name"] for leg in attempt["legs"]}
+            break
+    return out[:limit]
