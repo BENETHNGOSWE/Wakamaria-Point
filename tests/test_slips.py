@@ -2,8 +2,11 @@
 
 import json
 import unittest
+from pathlib import Path
 
 from wakamaria import slips
+
+ROOT = Path(__file__).resolve().parents[1]
 
 RICH = [
     {"tip": "Under 4.5", "odds": 1.09, "confidence": 0.90},
@@ -384,3 +387,16 @@ class TestHighRiskSlips(unittest.TestCase):
     def test_five_and_ten_are_no_longer_slip_targets(self):
         self.assertNotIn(5.0, slips.TARGETS)
         self.assertNotIn(10.0, slips.TARGETS)
+
+
+class TestSlipEndpoint(unittest.TestCase):
+    def test_slips_is_whitelisted(self):
+        """A missing decorator returns no `message`, and the page shows
+        "0 matches" instead of an error. That happened once; pin it."""
+        source = (ROOT / "wakamaria" / "api.py").read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(source):
+            if line.startswith("def slips("):
+                context = "\n".join(source[max(0, index - 3):index])
+                self.assertIn("@frappe.whitelist", context)
+                return
+        self.fail("api.slips not found")

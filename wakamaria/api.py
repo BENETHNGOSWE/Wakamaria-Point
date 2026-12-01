@@ -64,6 +64,7 @@ def _recent_form(rows, before, matches=6):
     return form
 
 
+@frappe.whitelist(allow_guest=True)
 def slips(day=None):
     """Slips for a date.
 
