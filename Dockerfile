@@ -15,6 +15,11 @@ USER frappe
 # The repo is public, so no token is needed here.
 RUN bench get-app https://github.com/BENETHNGOSWE/Wakamaria-Point --branch main
 
+# The MariaDB client in this image is newer than the MariaDB server in the
+# compose file and demands TLS, which that server does not offer. Without this,
+# site creation dies with "SSL is required, but the server does not support it".
+RUN printf '[client]\nskip-ssl\n' > /home/frappe/.my.cnf
+
 # Website JS/CSS. An app with no build files is not an error, hence the `|| true`.
 RUN bench build --app wakamaria || true
 

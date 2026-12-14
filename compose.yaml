@@ -6,10 +6,6 @@
 #      no wakamaria app in it
 #   2. create-site installs `wakamaria` instead of `erpnext`
 #
-# The `assets` volume is the fix for the blank, unstyled site: sites/assets is a
-# symlink into /home/frappe/frappe-bench/assets, which is per-container unless
-# it is a shared volume.
-#
 # Coolify > New Resource > Docker Compose
 #   Repository: BENETHNGOSWE/Wakamaria-Point, branch main
 #   Base directory: /    Compose file: /compose.yaml
@@ -34,7 +30,6 @@ services:
     volumes:
       - 'sites:/home/frappe/frappe-bench/sites'
       - 'logs:/home/frappe/frappe-bench/logs'
-      - 'assets:/home/frappe/frappe-bench/assets'
 
   create-site:
     image: wakamaria:local
@@ -44,7 +39,6 @@ services:
     volumes:
       - 'sites:/home/frappe/frappe-bench/sites'
       - 'logs:/home/frappe/frappe-bench/logs'
-      - 'assets:/home/frappe/frappe-bench/assets'
     environment:
       SITE_NAME: '${SITE_NAME}'
       ADMIN_PASSWORD: '${SERVICE_PASSWORD_ADMIN}'
@@ -68,7 +62,6 @@ services:
     volumes:
       - 'sites:/home/frappe/frappe-bench/sites'
       - 'logs:/home/frappe/frappe-bench/logs'
-      - 'assets:/home/frappe/frappe-bench/assets'
     depends_on:
       configure:
         condition: service_completed_successfully
@@ -97,13 +90,13 @@ services:
     volumes:
       - 'sites:/home/frappe/frappe-bench/sites'
       - 'logs:/home/frappe/frappe-bench/logs'
-      - 'assets:/home/frappe/frappe-bench/assets'
     labels:
       - traefik.enable=true
       - traefik.http.routers.wakamaria-router.rule=Host(`wakamaria.kodatechnologies.co.tz`)
       - traefik.http.routers.wakamaria-router.entryPoints=https
       - traefik.http.routers.wakamaria-router.tls=true
       - traefik.http.routers.wakamaria-router.tls.certresolver=letsencrypt
+      - traefik.http.routers.wakamaria-router.service=wakamaria-frontend
       - traefik.http.services.wakamaria-frontend.loadbalancer.server.port=8080
     depends_on:
       backend:
@@ -120,7 +113,6 @@ services:
     volumes:
       - 'sites:/home/frappe/frappe-bench/sites'
       - 'logs:/home/frappe/frappe-bench/logs'
-      - 'assets:/home/frappe/frappe-bench/assets'
     depends_on:
       configure:
         condition: service_completed_successfully
@@ -138,7 +130,6 @@ services:
     volumes:
       - 'sites:/home/frappe/frappe-bench/sites'
       - 'logs:/home/frappe/frappe-bench/logs'
-      - 'assets:/home/frappe/frappe-bench/assets'
     depends_on:
       configure:
         condition: service_completed_successfully
@@ -156,7 +147,6 @@ services:
     volumes:
       - 'sites:/home/frappe/frappe-bench/sites'
       - 'logs:/home/frappe/frappe-bench/logs'
-      - 'assets:/home/frappe/frappe-bench/assets'
     depends_on:
       configure:
         condition: service_completed_successfully
@@ -172,7 +162,6 @@ services:
     volumes:
       - 'sites:/home/frappe/frappe-bench/sites'
       - 'logs:/home/frappe/frappe-bench/logs'
-      - 'assets:/home/frappe/frappe-bench/assets'
     depends_on:
       configure:
         condition: service_completed_successfully
@@ -224,6 +213,3 @@ volumes:
   db-data: null
   sites: null
   logs: null
-  # Built CSS/JS. Without this, the backend builds into its own image layer and
-  # nginx serves its own empty copy -- every page loses its styling.
-  assets: null
