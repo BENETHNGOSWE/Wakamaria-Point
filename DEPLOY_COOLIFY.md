@@ -63,6 +63,17 @@ Press **Deploy**. What happens, in order:
 Watch the Deployments log. It is finished when `create-site` prints
 `Site created successfully.`
 
+## 4b. If the site loads with no styling
+
+The `assets` volume in the compose file is what prevents this. On a stack
+created before it existed, run the build once so the shared volume is filled:
+
+```bash
+su frappe -s /bin/bash -c "cd /home/frappe/frappe-bench && bench build && bench --site wakamaria.kodatechnologies.co.tz clear-cache"
+```
+
+It writes into the volume now, so nginx sees the same files the backend built.
+
 ## 5. Bring the two weeks of records across
 
 Everything you have been recording lives in **one database backup**.
