@@ -34,7 +34,6 @@ def match_details(name):
     return {"home":recent(row.provider_home_team_id), "away":recent(row.provider_away_team_id)}
 
 
-@frappe.whitelist(allow_guest=True)
 def _recent_form(rows, before, matches=6):
     """Each team's last few finished matches, newest first.
 
