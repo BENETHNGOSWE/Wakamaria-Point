@@ -1,24 +1,15 @@
 # Wakamaria Point — the whole stack, one file, for Coolify.
 #
-# Coolify > Project > New Resource > Docker Compose > this repository,
-# base directory: / , compose file: /compose.yaml
+# Coolify > Project > New Resource > Docker Compose
+#   Repository:    BENETHNGOSWE/Wakamaria-Point
+#   Branch:        main
+#   Base directory: /
+#   Compose file:   /compose.yaml
 #
-# The image is built on the server first (see DEPLOY_COOLIFY.md, Phase 4) and
-# picked up from the local docker image store, so no registry and no
-# credentials are involved.
-
-x-image: &image
-  image: wakamaria:${WAKAMARIA_TAG:-v1}
-  pull_policy: never
-  restart: unless-stopped
-
-x-backend: &backend
-  <<: *image
-  volumes:
-    - sites:/home/frappe/frappe-bench/sites
-  depends_on:
-    configurator:
-      condition: service_completed_successfully
+# Deliberately plain: no YAML anchors, no merge keys, and service names use
+# underscores only. Coolify derives an environment variable name from every
+# service, and a dash in that name is rejected with
+# "The key must start with a letter or underscore".
 
 services:
   mariadb:
@@ -28,31 +19,32 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
       - --skip-character-set-client-handshake
-      - --skip-innodb-read-only-compressed
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
     volumes:
-      - db-data:/var/lib/mysql
+      - db_data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       start_period: 20s
       interval: 10s
       retries: 6
 
-  redis-cache:
+  redis_cache:
     image: redis:7-alpine
     restart: unless-stopped
     volumes:
-      - redis-cache-data:/data
+      - redis_cache_data:/data
 
-  redis-queue:
+  redis_queue:
     image: redis:7-alpine
     restart: unless-stopped
     volumes:
-      - redis-queue-data:/data
+      - redis_queue_data:/data
 
   configurator:
-    <<: *backend
+    image: wakamaria:${WAKAMARIA_TAG:-v1}
+    pull_policy: never
+    restart: on-failure
     entrypoint: ["bash", "-c"]
     command:
       - >
@@ -66,43 +58,81 @@ services:
     environment:
       DB_HOST: mariadb
       DB_PORT: "3306"
-      REDIS_CACHE: redis-cache:6379
-      REDIS_QUEUE: redis-queue:6379
+      REDIS_CACHE: redis_cache:6379
+      REDIS_QUEUE: redis_queue:6379
       SOCKETIO_PORT: "9000"
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
     depends_on:
       mariadb:
         condition: service_healthy
-      redis-cache:
+      redis_cache:
         condition: service_started
-      redis-queue:
+      redis_queue:
         condition: service_started
-    restart: on-failure
 
   backend:
-    <<: *backend
+    image: wakamaria:${WAKAMARIA_TAG:-v1}
+    pull_policy: never
+    restart: unless-stopped
     environment:
       GUNICORN_THREADS: "4"
       GUNICORN_WORKERS: "2"
       GUNICORN_TIMEOUT: "120"
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
 
   websocket:
-    <<: *backend
+    image: wakamaria:${WAKAMARIA_TAG:-v1}
+    pull_policy: never
+    restart: unless-stopped
     command: ["node", "/home/frappe/frappe-bench/apps/frappe/socketio.js"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
 
-  queue-short:
-    <<: *backend
+  queue_short:
+    image: wakamaria:${WAKAMARIA_TAG:-v1}
+    pull_policy: never
+    restart: unless-stopped
     command: ["bench", "worker", "--queue", "short,default"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
 
-  queue-long:
-    <<: *backend
+  queue_long:
+    image: wakamaria:${WAKAMARIA_TAG:-v1}
+    pull_policy: never
+    restart: unless-stopped
     command: ["bench", "worker", "--queue", "long,default,short"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
 
   scheduler:
-    <<: *backend
+    image: wakamaria:${WAKAMARIA_TAG:-v1}
+    pull_policy: never
+    restart: unless-stopped
     command: ["bench", "schedule"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
 
   frontend:
-    <<: *image
+    image: wakamaria:${WAKAMARIA_TAG:-v1}
+    pull_policy: never
+    restart: unless-stopped
     command: ["nginx-entrypoint.sh"]
     stop_signal: SIGQUIT
     stop_grace_period: 10s
@@ -119,13 +149,14 @@ services:
       TRUST_UPSTREAM_FORWARDED_PROTO: "on"
     volumes:
       - sites:/home/frappe/frappe-bench/sites
-    expose:
+    ports:
       - "8080"
     depends_on:
       - backend
+      - websocket
 
 volumes:
   sites:
-  db-data:
-  redis-cache-data:
-  redis-queue-data:
+  db_data:
+  redis_cache_data:
+  redis_queue_data:
