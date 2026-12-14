@@ -6,10 +6,12 @@
 #   Base directory: /
 #   Compose file:   /compose.yaml
 #
-# Deliberately plain: no YAML anchors, no merge keys, and service names use
-# underscores only. Coolify derives an environment variable name from every
-# service, and a dash in that name is rejected with
-# "The key must start with a letter or underscore".
+# Deliberately plain. Three rules this file must keep, or Coolify refuses to
+# deploy it with "The key must start with a letter or underscore":
+#   1. no YAML anchors or merge keys
+#   2. service names use underscores, never dashes
+#   3. no double-dollar escapes anywhere -- Coolify only understands ${VAR},
+#      ${VAR:-default} and ${VAR:?message}, so values are written out in full
 
 services:
   mariadb:
@@ -49,12 +51,12 @@ services:
     command:
       - >
         ls -1 apps > sites/apps.txt;
-        bench set-config -g db_host $$DB_HOST;
-        bench set-config -gp db_port $$DB_PORT;
-        bench set-config -g redis_cache "redis://$$REDIS_CACHE";
-        bench set-config -g redis_queue "redis://$$REDIS_QUEUE";
-        bench set-config -g redis_socketio "redis://$$REDIS_QUEUE";
-        bench set-config -gp socketio_port $$SOCKETIO_PORT;
+        bench set-config -g db_host mariadb;
+        bench set-config -gp db_port 3306;
+        bench set-config -g redis_cache "redis://redis_cache:6379";
+        bench set-config -g redis_queue "redis://redis_queue:6379";
+        bench set-config -g redis_socketio "redis://redis_queue:6379";
+        bench set-config -gp socketio_port 9000;
     environment:
       DB_HOST: mariadb
       DB_PORT: "3306"
@@ -140,7 +142,7 @@ services:
       BACKEND: backend:8000
       SOCKETIO: websocket:9000
       NGINX_LISTEN_PORT: "8080"
-      FRAPPE_SITE_NAME_HEADER: $$host
+      FRAPPE_SITE_NAME_HEADER: wakamaria.kodatechnologies.co.tz
       UPSTREAM_REAL_IP_ADDRESS: 127.0.0.1
       UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
       UPSTREAM_REAL_IP_RECURSIVE: "off"
