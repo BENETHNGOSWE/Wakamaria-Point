@@ -1,7 +1,7 @@
 # Wakamaria Point — the whole stack, one file, for Coolify.
 #
 # Coolify > Project > New Resource > Docker Compose > this repository,
-# compose file: deploy/compose.yaml, base directory: /deploy
+# base directory: / , compose file: /compose.yaml
 #
 # The image is built on the server first (see DEPLOY_COOLIFY.md, Phase 4) and
 # picked up from the local docker image store, so no registry and no

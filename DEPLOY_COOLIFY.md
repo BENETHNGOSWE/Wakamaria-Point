@@ -56,12 +56,13 @@ this resolves, and until the certificate exists the site will not load.
 
 ## Phase 2 — push the deploy files
 
-Three files now live in the repo, in `deploy/`:
+Three files now live at the **root** of the repo, because Coolify's base
+directory field is easier to get right when nothing is nested:
 
 ```
-deploy/apps.json        the app list the image is built from
-deploy/compose.yaml     the whole stack: app, MariaDB, Redis, workers, nginx
-deploy/example.env      the variables Coolify needs
+apps.json               the app list the image is built from
+compose.yaml            the whole stack: app, MariaDB, Redis, workers, nginx
+deploy.env              the variables Coolify needs
 ```
 
 They are committed on `main`. Coolify will clone this repo, so they must be on
@@ -138,9 +139,9 @@ In Coolify → project **WAKAMARIA POINT** → environment **production**:
 
 1. **New Resource → Docker Compose**
 2. Repository: `BENETHNGOSWE/Wakamaria-Point`, branch `main`
-3. **Base Directory:** `/deploy`
-4. **Compose file:** `compose.yaml`
-5. Environment variables (paste from `deploy/example.env`, with a real password):
+3. **Base Directory:** `/`
+4. **Compose file:** `/compose.yaml`
+5. Environment variables (paste from `deploy.env`, with a real password):
 
 ```
 DB_ROOT_PASSWORD=<long random password>
