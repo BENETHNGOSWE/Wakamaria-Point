@@ -83,55 +83,33 @@ git log --oneline -1
 ```
 
 Right now that should print `9db11b8` or newer. Write the SHA down. Whatever it
-prints, the build in Phase 4 uses exactly that commit, because it clones `main`.
+prints; the image is built from `main` on GitHub, so push first, wait for the workflow, then deploy.
 
 ---
 
-## Phase 4 — build the image on the server
+## Phase 4 — the image builds itself
 
-This is the slow part (20–40 minutes on 2 vCPU). Run it over SSH on the server,
-not on Windows.
+Nothing to do by hand. `.github/workflows/image.yml` runs on every push to
+`main`: it clones Frappe's build recipe, bakes `frappe` + `Wakamaria-Point` into
+an image and publishes it to `ghcr.io/benethngoswe/wakamaria`.
 
-```bash
-# 1. the official Frappe build recipe
-git clone --depth 1 https://github.com/frappe/frappe_docker /opt/frappe_docker
-cd /opt/frappe_docker
+Watch it at: **github.com/BENETHNGOSWE/Wakamaria-Point/actions**
 
-# 2. tell it which apps to bake in
-cp /opt/frappe_docker/../apps.json /tmp/apps.json 2>/dev/null || true
-cat > /tmp/apps.json <<'JSON'
-[
-  {"url": "https://github.com/frappe/frappe", "branch": "version-16"},
-  {"url": "https://github.com/BENETHNGOSWE/Wakamaria-Point", "branch": "main"}
-]
-JSON
+First run takes 25-40 minutes; later runs reuse the cache and are much faster.
 
-# 3. build
-docker build \
-  --secret id=apps_json,src=/tmp/apps.json \
-  -f images/custom/Containerfile \
-  --build-arg FRAPPE_BRANCH=version-16 \
-  -t wakamaria:v1 \
-  .
-```
+When it goes green, do this once:
 
-The repo is **public**, so no GitHub token is needed inside the build.
+> GitHub -> your profile -> **Packages** -> `wakamaria` -> Package settings ->
+> **Change visibility -> Public**
 
-Check it worked:
+Coolify cannot pull a private package without a registry token. Public is fine
+here: the image contains your app code, which is already public on GitHub.
+
+Check it from any machine:
 
 ```bash
-docker run --rm wakamaria:v1 ls /home/frappe/frappe-bench/apps
+docker manifest inspect ghcr.io/benethngoswe/wakamaria:latest > /dev/null && echo ok
 ```
-
-You should see `frappe` and `wakamaria`. If you see an error about the app not
-being found, the branch name in `apps.json` is wrong.
-
-> If anything in the build complains that ERPNext is missing, add it to
-> `apps.json` (`{"url": "https://github.com/frappe/erpnext", "branch": "version-16"}`),
-> rebuild, and create the site with `--install-app erpnext` in Phase 6. The
-> Wakamaria app itself only needs `frappe`.
-
----
 
 ## Phase 5 — the Coolify resource
 
@@ -145,7 +123,7 @@ In Coolify → project **WAKAMARIA POINT** → environment **production**:
 
 ```
 DB_ROOT_PASSWORD=<long random password>
-WAKAMARIA_TAG=v1
+WAKAMARIA_TAG=latest
 SITE_NAME=wakamaria.kodatechnologies.co.tz
 ```
 
@@ -347,7 +325,7 @@ lives only on the machine it protects is not a backup.
 | Certificate never issues | DNS not resolving yet | wait for the A record, then redeploy |
 | `bench new-site` cannot reach DB | `--no-mariadb-socket` missing | re-run with the flag |
 | Restore succeeds, page shows no matches | league rows not enabled | restore brought them; check `tabWakamaria League.enabled` |
-| App not found during build | branch name in `apps.json` | must be `main` |
+| App not found during build | branch name in the workflow's apps.json | must be `main` |
 | Login works but images/CSS missing | files tar not restored | re-run the restore with `--with-public-files` |
 | Agent publishes nothing | scheduler off | `enable-scheduler`, then `bench schedule` runs each minute |
 

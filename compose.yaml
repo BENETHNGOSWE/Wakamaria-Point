@@ -44,8 +44,8 @@ services:
       - redis_queue_data:/data
 
   configurator:
-    image: wakamaria:${WAKAMARIA_TAG:-v1}
-    pull_policy: never
+    image: ghcr.io/benethngoswe/wakamaria:${WAKAMARIA_TAG:-latest}
+    pull_policy: always
     restart: on-failure
     entrypoint: ["bash", "-c"]
     command:
@@ -74,8 +74,8 @@ services:
         condition: service_started
 
   backend:
-    image: wakamaria:${WAKAMARIA_TAG:-v1}
-    pull_policy: never
+    image: ghcr.io/benethngoswe/wakamaria:${WAKAMARIA_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped
     environment:
       GUNICORN_THREADS: "4"
@@ -88,8 +88,8 @@ services:
         condition: service_completed_successfully
 
   websocket:
-    image: wakamaria:${WAKAMARIA_TAG:-v1}
-    pull_policy: never
+    image: ghcr.io/benethngoswe/wakamaria:${WAKAMARIA_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped
     command: ["node", "/home/frappe/frappe-bench/apps/frappe/socketio.js"]
     volumes:
@@ -99,8 +99,8 @@ services:
         condition: service_completed_successfully
 
   queue_short:
-    image: wakamaria:${WAKAMARIA_TAG:-v1}
-    pull_policy: never
+    image: ghcr.io/benethngoswe/wakamaria:${WAKAMARIA_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped
     command: ["bench", "worker", "--queue", "short,default"]
     volumes:
@@ -110,8 +110,8 @@ services:
         condition: service_completed_successfully
 
   queue_long:
-    image: wakamaria:${WAKAMARIA_TAG:-v1}
-    pull_policy: never
+    image: ghcr.io/benethngoswe/wakamaria:${WAKAMARIA_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped
     command: ["bench", "worker", "--queue", "long,default,short"]
     volumes:
@@ -121,8 +121,8 @@ services:
         condition: service_completed_successfully
 
   scheduler:
-    image: wakamaria:${WAKAMARIA_TAG:-v1}
-    pull_policy: never
+    image: ghcr.io/benethngoswe/wakamaria:${WAKAMARIA_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped
     command: ["bench", "schedule"]
     volumes:
@@ -132,8 +132,8 @@ services:
         condition: service_completed_successfully
 
   frontend:
-    image: wakamaria:${WAKAMARIA_TAG:-v1}
-    pull_policy: never
+    image: ghcr.io/benethngoswe/wakamaria:${WAKAMARIA_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped
     command: ["nginx-entrypoint.sh"]
     stop_signal: SIGQUIT
