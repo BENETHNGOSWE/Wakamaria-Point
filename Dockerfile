@@ -24,3 +24,22 @@ RUN printf '[client]\nskip-ssl\n' > /home/frappe/.my.cnf
 RUN bench build --app wakamaria || true
 
 USER root
+
+# nginx serves /assets from /home/frappe/frappe-bench/sites/assets.
+#
+# Its worker runs as neither root nor frappe, and /home/frappe is mode 0770, so
+# that worker cannot even enter the directory. The file is there and readable,
+# but `try_files $uri =404` treats an unreachable path as missing, so every
+# CSS/JS request returns 404 and the site renders unstyled.
+#
+# Traverse-only on /home/frappe, plus read on the built assets, is all nginx
+# needs. Nothing becomes writable and no secret is exposed.
+RUN chmod o+x /home/frappe \
+ && chmod -R a+rX /home/frappe/frappe-bench/assets
+
+# `bench build` does not always leave the app's own public folder linked into
+# the served assets directory, and without this link the website asks for
+# /assets/wakamaria/js/website.js and gets a 404, so the page never renders.
+RUN chmod -R a+rX /home/frappe/frappe-bench/apps/wakamaria/wakamaria/public \
+ && ln -sfn /home/frappe/frappe-bench/apps/wakamaria/wakamaria/public \
+            /home/frappe/frappe-bench/assets/wakamaria

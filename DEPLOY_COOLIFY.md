@@ -65,14 +65,36 @@ Watch the Deployments log. It is finished when `create-site` prints
 
 ## 4b. If the site loads with no styling
 
-The `assets` volume in the compose file is what prevents this. On a stack
-created before it existed, run the build once so the shared volume is filled:
+The pages load but all CSS/JS return 404. The files are present and readable;
+nginx cannot reach them, because `/home/frappe` is mode `0770` and nginx's
+worker is neither `root` nor `frappe`. `try_files $uri =404` treats a directory
+it cannot enter as a missing file, so every asset 404s.
+
+Check it with:
 
 ```bash
-su frappe -s /bin/bash -c "cd /home/frappe/frappe-bench && bench build && bench --site wakamaria.kodatechnologies.co.tz clear-cache"
+namei -l /home/frappe/frappe-bench/sites/assets/frappe/dist/css | head
 ```
 
-It writes into the volume now, so nginx sees the same files the backend built.
+A line reading `drwxrwx--- frappe root frappe` is the cause.
+
+The `Dockerfile` fixes it permanently:
+
+```dockerfile
+RUN chmod o+x /home/frappe \
+ && chmod -R a+rX /home/frappe/frappe-bench/assets
+```
+
+So a fresh deploy of `main` cannot have this problem. On an already-running
+container it is one command, no redeploy:
+
+```bash
+chmod o+x /home/frappe
+```
+
+Do **not** add an `assets` volume. Assets live at `bench/assets` in the image
+and are identical in every container; mounting a volume over them only hides
+them and makes the 404 worse.
 
 ## 5. Bring the two weeks of records across
 
