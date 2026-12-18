@@ -192,14 +192,17 @@ class TestReview(unittest.TestCase):
         """The lifted cap is for the published picks only. Applying it to the
         market book rebuilt slips the site never showed, and reported them as
         losses the site never had."""
-        report = {(r["target"], r["mode"]): r for r in slips.review(day(30), cap=20)}
+        # 3.0 is no longer a published target; the review is asked for it by name.
+        report = {(r["target"], r["mode"]): r
+                  for r in slips.review(day(30), targets=(1.5, 2.0, 3.0), cap=20)}
         for target in (1.5, 2.0, 3.0):
             legs = report[(target, "market")]["legs"]
             self.assertTrue(legs, f"no market slips at {target}")
             self.assertLessEqual(max(legs), 4, f"market slip at {target} had {legs} legs")
 
     def test_published_slips_may_exceed_four_legs(self):
-        report = {(r["target"], r["mode"]): r for r in slips.review(day(30), cap=20)}
+        report = {(r["target"], r["mode"]): r
+                  for r in slips.review(day(30), targets=(1.5, 2.0, 3.0), cap=20)}
         self.assertGreater(max(report[(3.0, "published")]["legs"]), 4)
 
     def test_the_text_table_lists_every_row(self):

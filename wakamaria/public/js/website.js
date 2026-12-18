@@ -174,7 +174,9 @@
   document.getElementById('search').addEventListener('input',e=>{search=e.target.value;render()});document.querySelectorAll('[data-rule]').forEach(b=>b.addEventListener('click',()=>{selectedRule=b.dataset.rule;document.querySelectorAll('[data-rule]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render();}));document.getElementById('predictions-link').addEventListener('click',()=>{setView('predictions');setStatus('all')});document.getElementById('results-link').addEventListener('click',()=>{setView('predictions');setStatus('finished')});document.getElementById('slips-link').addEventListener('click',e=>{e.preventDefault();setView('slips')});document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.getElementById('modal').classList.remove('open');toggleCalendar(false)}});
 
   // ---- Slips: a view inside this page, built from the same fixtures ----
-  const SLIP_TARGETS=[1.5,2,3,4];
+  // 3 and 4 odds were removed: four legs of ~1.44 win about a third of the
+  // time, so those slips lost steadily. 1.5 and 2.0 are the range that wins.
+  const SLIP_TARGETS=[1.5,2];
   const RISK_KEY='risk';
   const SLIP_LETTERS='ABCDEFGH';
   const isoLocal=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;

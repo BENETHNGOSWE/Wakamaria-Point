@@ -23,7 +23,14 @@ import math
 # The targets the site offers. 5 and 10 were removed at the owner's request:
 # they cannot be honest in a short slip, and a slip that loses five times in ten
 # is not more useful because it says 10 on the button.
-TARGETS = (1.5, 2.0, 3.0, 4.0)
+#
+# 3 and 4 were removed for the same reason, with numbers behind it. Four legs of
+# ~1.44 win about a third of the time however good the model is, so those slips
+# lost steadily and taught readers nothing. A 1.5 slip is roughly a coin flip
+# and a 2.0 slip about one in two -- that is the range where the page can be
+# trusted. The builder for longer totals still exists (build_risky, build with
+# an explicit target); the site simply no longer sells them as the daily slip.
+TARGETS = (1.5, 2.0)
 
 # Slips are the published Grace pick and nothing else. Grace already takes the
 # best price among the options it rates at 80% or better, so its legs are longer
@@ -41,7 +48,9 @@ RISK_FLOOR = 0.40
 RISK_MIN_PRICE = 1.80
 RISK_MAX_PRICE = 3.20
 RISK_MAX_LEGS = 3
-MAX_SLIPS = 5
+# Fewer, better slips. Five slips a day on a 50% market is three losers a day
+# by arithmetic, which is what readers actually saw.
+MAX_SLIPS = 3
 
 # Legs allowed per target. 1-3 odds: four matches, the owner's rule.
 MAX_LEGS = {1.5: 4, 2.0: 4, 3.0: 4, 4.0: 6, 5.0: 6, 10.0: 8}
@@ -96,11 +105,18 @@ def eligible(rows):
 def _fit(options, ideal):
     """The leg we would use on this fixture for an ideal price.
 
-    The price closest to the ideal in ratio terms, so a leg lands near the
-    target instead of overshooting it. On a tie the cheaper leg wins, because
-    a shorter leg is a likelier one.
+    The cheapest option that still reaches the leg's share of the target. The
+    old rule took whatever price sat closest to the ideal, which sometimes went
+    *below* it and forced another leg to cover the gap with a longer, less
+    likely price. Never going below means every leg is the shortest one that
+    does its job, and since short prices are safe prices, the slip's combined
+    chance goes up while its total stays on target.
     """
-    return min(options, key=lambda o: (abs(math.log(o["odds"] / ideal)), o["odds"]))
+    at_or_above = [o for o in options if o["odds"] >= ideal]
+    if at_or_above:
+        return min(at_or_above, key=lambda o: (o["odds"], -o["confidence"]))
+    # A fixture priced entirely below its share: its longest option has to do.
+    return max(options, key=lambda o: o["odds"])
 
 
 def _leg(row, option):

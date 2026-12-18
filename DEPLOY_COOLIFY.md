@@ -96,6 +96,35 @@ Do **not** add an `assets` volume. Assets live at `bench/assets` in the image
 and are identical in every container; mounting a volume over them only hides
 them and makes the 404 worse.
 
+## 4c. After a restore, API keys look empty
+
+Frappe encrypts password-type fields (API keys) with the `encryption_key` stored
+in `sites/<site>/site_config.json`. A database restore brings the encrypted
+values across but **not** that file, because it also holds the old database
+password. The result is a site whose Wakamaria Settings show no API key, and an
+agent that answers:
+
+```
+Fixture fetch failed: ValidationError: Configure the football-data.org API key in Wakamaria Settings.
+```
+
+Fix it by copying only the key from the old site:
+
+```bash
+grep encryption_key <old-bench>/sites/<old-site>/site_config.json
+```
+
+then on the new site:
+
+```bash
+bench --site <site> set-config encryption_key '<that value>'
+bench --site <site> clear-cache
+bench --site <site> execute wakamaria.agent.run_agent
+```
+
+Re-entering the API key by hand also works, but then every other encrypted
+field on the site stays broken.
+
 ## 5. Bring the two weeks of records across
 
 Everything you have been recording lives in **one database backup**.
